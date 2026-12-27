@@ -5,7 +5,7 @@
 [![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-green.svg)](https://github.com/zixiwang0o0/Bsoul)
 
 一款 Android 本地智能记账应用：监听支付类通知自动入账，也支持手动记账、预算、统计与数据备份。  
-当前版本：**v1.0.36**
+当前版本：**v1.0.37**
 
 > 本项目 Fork 自 [huanghhcri/SmartLedger](https://github.com/huanghhcri/SmartLedger)，由 Zixi Wang 继续维护和扩展。
 
@@ -76,6 +76,8 @@ cd Bsoul
 
 用 Android Studio 打开工程，连接真机或模拟器后 Run。  
 Release 签名从 `local.properties` 读取（勿提交密钥到仓库）。
+
+发布前在 `RELEASE.md` 填写对应版本的更新说明。构建正式版 APK 后，运行 `python scripts/prepare-update.py`，将生成的 `build/release/update.json` 与 APK 一起上传到同一个 GitHub Release，再发布为最新版，供应用检查更新。
 
 ## 📋 系统要求
 

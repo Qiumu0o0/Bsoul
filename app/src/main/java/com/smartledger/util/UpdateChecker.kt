@@ -7,16 +7,20 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
 /** 仅从用户自有 GitHub 仓库的 latest release 检查和下载更新。 */
 object UpdateChecker {
-    private const val API_URL =
-        "https://api.github.com/repos/zixiwang0o0/Bsoul/releases/latest"
+    internal const val MANIFEST_URL =
+        "https://github.com/Qiumu0o0/Bsoul/releases/latest/download/update.json"
+    internal const val API_URL =
+        "https://api.github.com/repos/Qiumu0o0/Bsoul/releases/latest"
 
     data class UpdateInfo(
         val versionName: String,
@@ -35,41 +39,79 @@ object UpdateChecker {
             .versionName.orEmpty().removePrefix("v")
 
     suspend fun check(context: Context): CheckResult = withContext(Dispatchers.IO) {
-        try {
-            val connection = (URL(API_URL).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 10_000
-                readTimeout = 10_000
-                setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "Bsoul-Android")
+        checkVersion(currentVersion(context), ::fetchJson)
+    }
+
+    /** 优先读取发布附件，避免所有用户共享 GitHub 匿名 API 的 IP 限额。 */
+    internal fun checkVersion(local: String, fetch: (String) -> JSONObject): CheckResult {
+        var failure = "网络错误"
+        for (url in listOf(MANIFEST_URL, API_URL)) {
+            try {
+                return parseUpdate(local, fetch(url))
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                failure = error.message ?: "网络错误"
             }
-            if (connection.responseCode != 200) {
-                val code = connection.responseCode
-                connection.disconnect()
-                return@withContext CheckResult.Failed("更新服务返回 $code")
+        }
+        return CheckResult.Failed(failure)
+    }
+
+    private fun fetchJson(url: String): JSONObject {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = true
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "Bsoul-Android")
+        }
+        return try {
+            val code = connection.responseCode
+            if (code != HttpURLConnection.HTTP_OK) {
+                val body = connection.errorStream?.bufferedReader()?.use { it.readText().take(2048) }.orEmpty()
+                throw IOException(httpFailure(code, connection.getHeaderField("X-RateLimit-Remaining"), body))
             }
-            val json = connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
+            connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
+        } finally {
             connection.disconnect()
-            val remote = json.getString("tag_name").removePrefix("v")
+        }
+    }
+
+    internal fun httpFailure(code: Int, remaining: String?, body: String): String = when {
+        code == 429 || (code == 403 && (remaining == "0" || body.contains("rate limit", ignoreCase = true))) ->
+            "GitHub 更新接口请求限额已用完，请稍后重试或从发布页下载"
+        code == 403 -> "更新服务暂时拒绝访问（HTTP 403），请稍后重试或从发布页下载"
+        else -> "更新服务返回 HTTP $code"
+    }
+
+    private fun parseUpdate(local: String, json: JSONObject): CheckResult {
+        val manifest = json.has("versionName")
+        val remote = json.getString(if (manifest) "versionName" else "tag_name").removePrefix("v")
+        require(remote.matches(Regex("\\d+(\\.\\d+)*"))) { "更新版本信息无效" }
+        if (!isNewer(local, remote)) return CheckResult.UpToDate(remote)
+
+        val apkUrl = if (manifest) {
+            json.getString("apkUrl")
+        } else {
             val assets = json.optJSONArray("assets")
-            var apkUrl: String? = null
+            var found: String? = null
             if (assets != null) {
                 for (index in 0 until assets.length()) {
                     val asset = assets.getJSONObject(index)
                     if (asset.optString("name").endsWith(".apk", ignoreCase = true)) {
-                        apkUrl = asset.getString("browser_download_url")
+                        found = asset.getString("browser_download_url")
                         break
                     }
                 }
             }
-            if (isNewer(currentVersion(context), remote)) {
-                if (apkUrl == null) CheckResult.Failed("Release 中没有 APK 附件")
-                else CheckResult.HasUpdate(
-                    UpdateInfo(remote, json.optString("body").take(600), apkUrl)
-                )
-            } else CheckResult.UpToDate(remote)
-        } catch (error: Exception) {
-            CheckResult.Failed(error.message ?: "网络错误")
+            requireNotNull(found) { "Release 中没有 APK 附件" }
         }
+        val url = URL(apkUrl)
+        require(url.protocol == "https" && url.host == "github.com" &&
+            listOf("/Qiumu0o0/Bsoul/releases/download/", "/zixiwang0o0/Bsoul/releases/download/")
+                .any { url.path.startsWith(it, ignoreCase = true) }) { "更新下载地址无效" }
+        return CheckResult.HasUpdate(
+            UpdateInfo(remote, json.optString(if (manifest) "releaseNotes" else "body").take(600), apkUrl)
+        )
     }
 
     suspend fun download(
