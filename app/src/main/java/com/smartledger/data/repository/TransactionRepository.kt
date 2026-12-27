@@ -22,8 +22,8 @@ class TransactionRepository(private val dao: TransactionDao) {
     fun getByTimeRange(startTime: Long, endTime: Long): Flow<List<Transaction>> =
         dao.getByTimeRange(startTime, endTime)
 
-    fun getExpenseSum(startTime: Long, endTime: Long): Flow<Double> =
-        dao.getExpenseSum(startTime, endTime)
+    fun getExpenseSum(startTime: Long, endTime: Long, excludeMonthly: Boolean = false): Flow<Double> =
+        dao.getExpenseSum(startTime, endTime, excludeMonthly)
 
     fun getIncomeSum(startTime: Long, endTime: Long): Flow<Double> =
         dao.getIncomeSum(startTime, endTime)
@@ -38,11 +38,11 @@ class TransactionRepository(private val dao: TransactionDao) {
     fun getExpenseByCategory(categoryId: Long, startTime: Long, endTime: Long): Flow<Double> =
         dao.getExpenseByCategory(categoryId, startTime, endTime)
 
-    fun getExpenseGroupByCategory(startTime: Long, endTime: Long): Flow<List<CategoryTotal>> =
-        dao.getExpenseGroupByCategory(startTime, endTime)
+    fun getExpenseGroupByCategory(startTime: Long, endTime: Long, excludeMonthly: Boolean = false): Flow<List<CategoryTotal>> =
+        dao.getExpenseGroupByCategory(startTime, endTime, excludeMonthly)
 
-    fun getGroupByCategory(type: String, startTime: Long, endTime: Long): Flow<List<CategoryTotal>> =
-        dao.getGroupByCategory(type, startTime, endTime)
+    fun getGroupByCategory(type: String, startTime: Long, endTime: Long, excludeMonthly: Boolean = false): Flow<List<CategoryTotal>> =
+        dao.getGroupByCategory(type, startTime, endTime, excludeMonthly)
 
     fun search(keyword: String): Flow<List<Transaction>> = dao.search(keyword)
 }

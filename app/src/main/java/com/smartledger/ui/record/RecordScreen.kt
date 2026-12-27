@@ -65,6 +65,9 @@ fun RecordScreen(
     var transactionTime by remember(editingTransaction?.id) {
         mutableLongStateOf(editingTransaction?.transactionTime ?: System.currentTimeMillis())
     }
+    var excludeFromMonthlyStatistics by remember(editingTransaction?.id) {
+        mutableStateOf(editingTransaction?.excludeFromMonthlyStatistics ?: false)
+    }
     var showDatePicker by remember { mutableStateOf(false) }
 
     val categories by viewModel.getCategories(transactionType)
@@ -235,6 +238,26 @@ fun RecordScreen(
                 thickness = 0.5.dp
             )
 
+            if (transactionType == "expense") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("不计入月度统计", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "仍计入总支出和总余额，账单保留",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SmartLedgerColors.fgSecondary
+                        )
+                    }
+                    Switch(
+                        checked = excludeFromMonthlyStatistics,
+                        onCheckedChange = { excludeFromMonthlyStatistics = it }
+                    )
+                }
+            }
+
             // ═══ 支付渠道 ═══
             PaymentChannelPicker(
                 selected = paymentMethod,
@@ -339,11 +362,13 @@ fun RecordScreen(
                                 paymentMethod = channel,
                                 note = note.ifBlank { null },
                                 transactionTime = transactionTime,
+                                excludeFromMonthlyStatistics = excludeFromMonthlyStatistics,
                                 onSuccess = {
                                     amountText = "0"
                                     selectedCategory = null
                                     merchant = ""
                                     note = ""
+                                    excludeFromMonthlyStatistics = false
                                     // 保留上次渠道，连续记账更省事
                                     onSaved()
                                 }

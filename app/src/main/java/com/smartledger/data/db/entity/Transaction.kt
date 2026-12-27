@@ -1,5 +1,6 @@
 package com.smartledger.data.db.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -29,5 +30,7 @@ data class Transaction(
     val source: String,
     val notificationKey: String? = null,
     val transactionTime: Long,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "0")
+    val excludeFromMonthlyStatistics: Boolean = false
 )

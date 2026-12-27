@@ -25,28 +25,32 @@ class StatisticsViewModel(application: Application) : AndroidViewModel(applicati
     val selectedType: Flow<String> = _selectedType
 
     // 根据周期计算时间范围
-    private val _timeRange = MutableStateFlow(getTimeRange("month"))
+    private val _timeRange = MutableStateFlow(getTimeRange("month") to "month")
 
     // 响应式数据 - 当周期变化时自动更新
-    val expenseByCategory: Flow<List<CategoryTotal>> = _timeRange.flatMapLatest { (start, end) ->
-        transactionRepo.getExpenseGroupByCategory(start, end)
+    val expenseByCategory: Flow<List<CategoryTotal>> = _timeRange.flatMapLatest { (range, period) ->
+        val (start, end) = range
+        transactionRepo.getExpenseGroupByCategory(start, end, excludeMonthly = period == "month")
     }
 
     val categoryTotals: Flow<List<CategoryTotal>> =
         combine(_timeRange, _selectedType) { range, type -> range to type }
             .flatMapLatest { (range, type) ->
-                transactionRepo.getGroupByCategory(type, range.first, range.second)
+                transactionRepo.getGroupByCategory(type, range.first.first, range.first.second, excludeMonthly = range.second == "month")
             }
 
-    val transactions: Flow<List<Transaction>> = _timeRange.flatMapLatest { (start, end) ->
+    val transactions: Flow<List<Transaction>> = _timeRange.flatMapLatest { (range, period) ->
+        val (start, end) = range
         transactionRepo.getByTimeRange(start, end)
     }
 
-    val periodExpense: Flow<Double> = _timeRange.flatMapLatest { (start, end) ->
-        transactionRepo.getExpenseSum(start, end)
+    val periodExpense: Flow<Double> = _timeRange.flatMapLatest { (range, period) ->
+        val (start, end) = range
+        transactionRepo.getExpenseSum(start, end, excludeMonthly = period == "month")
     }
 
-    val periodIncome: Flow<Double> = _timeRange.flatMapLatest { (start, end) ->
+    val periodIncome: Flow<Double> = _timeRange.flatMapLatest { (range, period) ->
+        val (start, end) = range
         transactionRepo.getStatisticalIncomeSum(start, end)
     }
 
@@ -54,9 +58,9 @@ class StatisticsViewModel(application: Application) : AndroidViewModel(applicati
         combine(_timeRange, _selectedType) { range, type -> range to type }
             .flatMapLatest { (range, type) ->
                 if (type == "income") {
-                    transactionRepo.getStatisticalIncomeSum(range.first, range.second)
+                    transactionRepo.getStatisticalIncomeSum(range.first.first, range.first.second)
                 } else {
-                    transactionRepo.getExpenseSum(range.first, range.second)
+                    transactionRepo.getExpenseSum(range.first.first, range.first.second, excludeMonthly = range.second == "month")
                 }
             }
 
@@ -64,7 +68,7 @@ class StatisticsViewModel(application: Application) : AndroidViewModel(applicati
 
     fun setPeriod(period: String) {
         _selectedPeriod.value = period
-        _timeRange.value = getTimeRange(period)
+        _timeRange.value = getTimeRange(period) to period
     }
 
     fun setType(type: String) {
@@ -73,7 +77,7 @@ class StatisticsViewModel(application: Application) : AndroidViewModel(applicati
 
     /** 回到前台时刷新「日/周」等相对今天的区间 */
     fun refreshTimeRange() {
-        _timeRange.value = getTimeRange(_selectedPeriod.value)
+        _timeRange.value = getTimeRange(_selectedPeriod.value) to _selectedPeriod.value
     }
 
     private fun getTimeRange(period: String): Pair<Long, Long> {

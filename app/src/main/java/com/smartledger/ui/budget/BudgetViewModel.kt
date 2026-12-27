@@ -27,11 +27,11 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
     private val _budget = MutableStateFlow<Budget?>(null)
     val budget: StateFlow<Budget?> = _budget
 
-    val monthExpense: Flow<Double> = transactionRepo.getExpenseSum(monthStart, monthEnd)
+    val monthExpense: Flow<Double> = transactionRepo.getExpenseSum(monthStart, monthEnd, excludeMonthly = true)
     val monthIncome: Flow<Double> = transactionRepo.getIncomeSum(monthStart, monthEnd)
 
     val expenseByCategory: Flow<List<CategoryTotal>> =
-        transactionRepo.getExpenseGroupByCategory(monthStart, monthEnd)
+        transactionRepo.getExpenseGroupByCategory(monthStart, monthEnd, excludeMonthly = true)
 
     val categories: Flow<List<Category>> = categoryRepo.getAll()
 

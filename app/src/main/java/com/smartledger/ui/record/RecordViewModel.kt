@@ -27,6 +27,7 @@ class RecordViewModel(application: Application) : AndroidViewModel(application) 
         paymentMethod: String?,
         note: String?,
         transactionTime: Long,
+        excludeFromMonthlyStatistics: Boolean = false,
         onSuccess: () -> Unit
     ) {
         viewModelScope.launch {
@@ -40,7 +41,8 @@ class RecordViewModel(application: Application) : AndroidViewModel(application) 
                         paymentMethod = paymentMethod,
                         note = note,
                         source = "manual",
-                        transactionTime = transactionTime
+                        transactionTime = transactionTime,
+                        excludeFromMonthlyStatistics = type == "expense" && excludeFromMonthlyStatistics
                     )
                 )
             } else {
@@ -52,7 +54,8 @@ class RecordViewModel(application: Application) : AndroidViewModel(application) 
                         merchant = merchant,
                         paymentMethod = paymentMethod,
                         note = note,
-                        transactionTime = transactionTime
+                        transactionTime = transactionTime,
+                        excludeFromMonthlyStatistics = type == "expense" && excludeFromMonthlyStatistics
                     )
                 )
             }

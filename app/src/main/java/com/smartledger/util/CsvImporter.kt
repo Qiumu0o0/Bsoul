@@ -120,7 +120,8 @@ object CsvImporter {
                         note = note.ifBlank { null },
                         source = if (source == "自动") "auto" else "manual",
                         notificationKey = null,
-                        transactionTime = dateTime
+                        transactionTime = dateTime,
+                        excludeFromMonthlyStatistics = typeEn == "expense" && fields.getOrNull(9) == "是"
                     )
 
                     db.transactionDao().insert(transaction)

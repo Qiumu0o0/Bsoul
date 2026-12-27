@@ -80,7 +80,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     val monthExpense: StateFlow<Double> = combine(dateTick, _selectedYearMonth) { _, ym -> ym }
         .flatMapLatest { ym ->
-            repo.getExpenseSum(DateUtil.getMonthStartTime(ym), DateUtil.getMonthEndTime(ym))
+            repo.getExpenseSum(DateUtil.getMonthStartTime(ym), DateUtil.getMonthEndTime(ym), excludeMonthly = true)
         }
         .debounce(UI_DEBOUNCE_MS)
         .distinctUntilChanged()

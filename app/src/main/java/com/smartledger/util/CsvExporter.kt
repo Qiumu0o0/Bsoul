@@ -71,7 +71,7 @@ object CsvExporter {
     ): Uri? {
         val sb = StringBuilder()
         sb.append('\uFEFF')
-        sb.append("日期,时间,类型,金额,分类,商户,支付方式,备注,来源\n")
+        sb.append("日期,时间,类型,金额,分类,商户,支付方式,备注,来源,不计入月度统计\n")
 
         val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA)
         val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.CHINA)
@@ -85,7 +85,7 @@ object CsvExporter {
             val method = escapeCsv(t.paymentMethod ?: "")
             val note = escapeCsv(t.note ?: "")
             val source = if (t.source == "auto") "自动" else "手动"
-            sb.append("$date,$time,$type,${t.amount},$category,$merchant,$method,$note,$source\n")
+            sb.append("$date,$time,$type,${t.amount},$category,$merchant,$method,$note,$source,${if (t.excludeFromMonthlyStatistics) "是" else "否"}\n")
         }
 
         return BackupStorage.writeCsv(context, fileName, sb.toString())
