@@ -17,7 +17,8 @@ object PendingConfirmStore {
         val notificationKey: String?,
         val transactionTime: Long,
         val reason: String?,
-        val rawSnippet: String?
+        val rawSnippet: String?,
+        val currency: String = "CNY"
     )
 
     private val seq = AtomicLong(1)
@@ -31,7 +32,8 @@ object PendingConfirmStore {
         notificationKey: String?,
         transactionTime: Long,
         reason: String?,
-        rawSnippet: String?
+        rawSnippet: String?,
+        currency: String = "CNY"
     ): Long {
         val id = seq.getAndIncrement()
         map[id] = Pending(
@@ -43,7 +45,8 @@ object PendingConfirmStore {
             notificationKey = notificationKey,
             transactionTime = transactionTime,
             reason = reason,
-            rawSnippet = rawSnippet
+            rawSnippet = rawSnippet,
+            currency = currency
         )
         // 防止堆积：最多保留 20 条
         if (map.size > 20) {

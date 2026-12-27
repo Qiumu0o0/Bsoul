@@ -106,19 +106,31 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     val categories: StateFlow<List<Category>> = categoryRepo.getAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    init {
+        viewModelScope.launch {
+            com.smartledger.util.CurrencyManager.selected.collect {
+                _initialBalance.value = loadInitialBalance(it.name)
+            }
+        }
+    }
+
+    private fun balanceKey(currency: String): String =
+        if (currency == "CNY") KEY_INITIAL_BALANCE else "${KEY_INITIAL_BALANCE}_$currency"
+
     fun refreshDateRange() {
         dateTick.value = System.currentTimeMillis()
     }
 
     fun setInitialBalance(amount: Double) {
         val safe = if (amount.isNaN() || amount.isInfinite()) 0.0 else amount
-        prefs.edit().putString(KEY_INITIAL_BALANCE, safe.toString()).apply()
+        prefs.edit().putString(balanceKey(com.smartledger.util.CurrencyManager.selected.value.name), safe.toString()).apply()
         _initialBalance.value = safe
     }
 
-    private fun loadInitialBalance(): Double {
-        return prefs.getString(KEY_INITIAL_BALANCE, null)?.toDoubleOrNull()
-            ?: prefs.getFloat(KEY_INITIAL_BALANCE, 0f).toDouble()
+    private fun loadInitialBalance(currency: String = com.smartledger.util.CurrencyManager.selected.value.name): Double {
+        val key = balanceKey(currency)
+        return runCatching { prefs.getString(key, null) }.getOrNull()?.toDoubleOrNull()
+            ?: runCatching { prefs.getFloat(key, 0f) }.getOrDefault(0f).toDouble()
     }
 
     fun previousMonth() {

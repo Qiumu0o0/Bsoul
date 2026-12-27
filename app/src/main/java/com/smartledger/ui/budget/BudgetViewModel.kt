@@ -24,8 +24,7 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
     private val monthStart = DateUtil.getMonthStartTime(currentYearMonth)
     private val monthEnd = DateUtil.getMonthEndTime(currentYearMonth)
 
-    private val _budget = MutableStateFlow<Budget?>(null)
-    val budget: StateFlow<Budget?> = _budget
+    val budget: Flow<Budget?> = budgetRepo.observeBudgetByMonth(currentYearMonth)
 
     val monthExpense: Flow<Double> = transactionRepo.getExpenseSum(monthStart, monthEnd, excludeMonthly = true)
     val monthIncome: Flow<Double> = transactionRepo.getIncomeSum(monthStart, monthEnd)
@@ -35,19 +34,10 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
 
     val categories: Flow<List<Category>> = categoryRepo.getAll()
 
-    init {
-        loadBudget()
-    }
-
-    private fun loadBudget() {
-        viewModelScope.launch {
-            _budget.value = budgetRepo.getBudgetByMonth(currentYearMonth)
-        }
-    }
-
     fun saveBudget(totalIncomeTarget: Double?, totalExpenseLimit: Double?) {
+        val currency = com.smartledger.util.CurrencyManager.selected.value.name
         viewModelScope.launch {
-            val existing = budgetRepo.getBudgetByMonth(currentYearMonth)
+            val existing = budgetRepo.getBudgetByMonth(currentYearMonth, currency)
             if (existing != null) {
                 budgetRepo.updateBudget(
                     existing.copy(
@@ -59,12 +49,12 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
                 budgetRepo.insertBudget(
                     Budget(
                         yearMonth = currentYearMonth,
+                        currency = currency,
                         totalIncomeTarget = totalIncomeTarget,
                         totalExpenseLimit = totalExpenseLimit
                     )
                 )
             }
-            loadBudget()
         }
     }
 }

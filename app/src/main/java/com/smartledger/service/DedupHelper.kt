@@ -27,9 +27,10 @@ object DedupHelper {
         type: String,
         merchant: String?,
         paymentMethod: String? = null,
-        now: Long = System.currentTimeMillis()
+        now: Long = System.currentTimeMillis(),
+        currency: String = "CNY"
     ): Transaction? {
-        val recentList = dao.getByTimeRangeOnce(now - MERCHANT_WINDOW_MS, now)
+        val recentList = dao.getByTimeRangeOnce(now - MERCHANT_WINDOW_MS, now, currency)
         return recentList.find { existing ->
             val existingCents = CurrencyUtil.toCents(existing.amount)
             if (existingCents != amountCents || existing.type != type) return@find false

@@ -128,12 +128,13 @@ object NotificationStyle {
         merchant: String?,
         paymentMethod: String,
         type: String,
-        transactionId: Long
+        transactionId: Long,
+        currency: String = "CNY"
     ): Notification {
         ensureChannels(context)
         val isIncome = type == "income"
         val typeLabel = if (isIncome) "收入" else "支出"
-        val amountText = "¥${String.format("%.2f", amount)}"
+        val amountText = "${LedgerCurrency.fromCode(currency).symbol}${String.format("%.2f", amount)}"
         val detail = buildString {
             append(paymentMethod.ifBlank { "自动记账" })
             if (!merchant.isNullOrBlank()) {
@@ -169,11 +170,12 @@ object NotificationStyle {
         merchant: String?,
         paymentMethod: String,
         type: String,
-        transactionId: Long
+        transactionId: Long,
+        currency: String = "CNY"
     ) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val notification = buildPaymentDetected(
-            context, amount, merchant, paymentMethod, type, transactionId
+            context, amount, merchant, paymentMethod, type, transactionId, currency
         )
         manager.notify(ID_PAYMENT_BASE + (transactionId % 100000).toInt(), notification)
     }
@@ -186,11 +188,12 @@ object NotificationStyle {
         pendingId: Long,
         amount: Double,
         paymentMethod: String,
-        reason: String?
+        reason: String?,
+        currency: String = "CNY"
     ) {
         ensureChannels(context)
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        val amountText = if (amount > 0) "¥${String.format("%.2f", amount)}" else "金额待确认"
+        val amountText = if (amount > 0) "${LedgerCurrency.fromCode(currency).symbol}${String.format("%.2f", amount)}" else "金额待确认"
         val detail = buildString {
             append(paymentMethod)
             if (!reason.isNullOrBlank()) {

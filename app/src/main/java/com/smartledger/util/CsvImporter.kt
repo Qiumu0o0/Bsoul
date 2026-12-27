@@ -74,6 +74,8 @@ object CsvImporter {
                     val note = if (fields.size > 7) fields[7] else ""
                     val source = if (fields.size > 8) fields[8] else "手动"
 
+                    val currency = fields.getOrNull(10)?.ifBlank { "CNY" } ?: "CNY"
+                    if (LedgerCurrency.entries.none { it.name == currency }) return@forEach
                     val amount = amountStr.toDoubleOrNull() ?: return@forEach
                     if (amount <= 0) return@forEach
                     val typeEn = if (type == "收入") "income" else "expense"
@@ -99,7 +101,7 @@ object CsvImporter {
                     }
 
                     val merchantVal = merchant.ifBlank { null }
-                    val near = db.transactionDao().getByTimeRangeOnce(dateTime - 1000, dateTime + 1000)
+                    val near = db.transactionDao().getByTimeRangeOnce(dateTime - 1000, dateTime + 1000, currency)
                     val amountCents = CurrencyUtil.toCents(amount)
                     val already = near.any { existing ->
                         CurrencyUtil.toCents(existing.amount) == amountCents &&
@@ -113,6 +115,7 @@ object CsvImporter {
 
                     val transaction = Transaction(
                         amount = amount,
+                        currency = currency,
                         type = typeEn,
                         categoryId = categoryId,
                         merchant = merchantVal,

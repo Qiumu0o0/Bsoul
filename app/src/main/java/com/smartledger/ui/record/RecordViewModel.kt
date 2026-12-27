@@ -21,6 +21,7 @@ class RecordViewModel(application: Application) : AndroidViewModel(application) 
     fun saveTransaction(
         existing: Transaction? = null,
         amount: Double,
+        currency: String,
         type: String,
         categoryId: Long?,
         merchant: String?,
@@ -35,6 +36,7 @@ class RecordViewModel(application: Application) : AndroidViewModel(application) 
                 transactionRepo.insert(
                     Transaction(
                         amount = amount,
+                        currency = currency,
                         type = type,
                         categoryId = categoryId,
                         merchant = merchant,
@@ -49,6 +51,7 @@ class RecordViewModel(application: Application) : AndroidViewModel(application) 
                 transactionRepo.update(
                     existing.copy(
                         amount = amount,
+                        currency = currency,
                         type = type,
                         categoryId = categoryId,
                         merchant = merchant,

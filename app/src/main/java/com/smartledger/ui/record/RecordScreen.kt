@@ -50,6 +50,16 @@ fun RecordScreen(
         return
     }
 
+    val recordCurrency = editingTransaction?.let { com.smartledger.util.LedgerCurrency.fromCode(it.currency) }
+        ?: com.smartledger.ui.theme.LocalLedgerCurrency.current
+    val ledgerSymbol = recordCurrency.symbol
+    val recordContext = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(editingTransaction?.currency) {
+        editingTransaction?.let {
+            com.smartledger.util.CurrencyManager.select(recordContext, com.smartledger.util.LedgerCurrency.fromCode(it.currency))
+        }
+    }
+
     var transactionType by remember(editingTransaction?.id) {
         mutableStateOf(editingTransaction?.type ?: "expense")
     }
@@ -120,7 +130,7 @@ fun RecordScreen(
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        text = "¥",
+                        text = "${ledgerSymbol}",
                         style = MaterialTheme.typography.titleLarge,
                         color = SmartLedgerColors.fgSecondary,
                         modifier = Modifier.padding(bottom = 6.dp)
@@ -367,6 +377,7 @@ fun RecordScreen(
                         if (amount != null && amount > 0) {
                             viewModel.saveTransaction(
                                 existing = editingTransaction,
+                                currency = recordCurrency.name,
                                 amount = amount,
                                 type = transactionType,
                                 categoryId = selectedCategory?.id,

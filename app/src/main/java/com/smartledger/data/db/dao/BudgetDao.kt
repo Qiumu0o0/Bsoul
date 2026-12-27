@@ -14,11 +14,11 @@ interface BudgetDao {
     @Update
     suspend fun updateBudget(budget: Budget)
 
-    @Query("SELECT * FROM budgets WHERE yearMonth = :yearMonth LIMIT 1")
-    suspend fun getBudgetByMonth(yearMonth: String): Budget?
+    @Query("SELECT * FROM budgets WHERE yearMonth = :yearMonth AND currency = :currency LIMIT 1")
+    suspend fun getBudgetByMonth(yearMonth: String, currency: String = "CNY"): Budget?
 
-    @Query("SELECT * FROM budgets WHERE yearMonth = :yearMonth LIMIT 1")
-    fun observeBudgetByMonth(yearMonth: String): Flow<Budget?>
+    @Query("SELECT * FROM budgets WHERE yearMonth = :yearMonth AND currency = :currency LIMIT 1")
+    fun observeBudgetByMonth(yearMonth: String, currency: String = "CNY"): Flow<Budget?>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCategoryBudget(categoryBudget: CategoryBudget): Long

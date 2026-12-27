@@ -4,16 +4,20 @@ import com.smartledger.data.db.dao.BudgetDao
 import com.smartledger.data.db.entity.Budget
 import com.smartledger.data.db.entity.CategoryBudget
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import com.smartledger.util.CurrencyManager
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class BudgetRepository(private val dao: BudgetDao) {
 
     suspend fun insertBudget(budget: Budget): Long = dao.insertBudget(budget)
 
     suspend fun updateBudget(budget: Budget) = dao.updateBudget(budget)
 
-    suspend fun getBudgetByMonth(yearMonth: String): Budget? = dao.getBudgetByMonth(yearMonth)
+    suspend fun getBudgetByMonth(yearMonth: String, currency: String = CurrencyManager.selected.value.name): Budget? = dao.getBudgetByMonth(yearMonth, currency)
 
-    fun observeBudgetByMonth(yearMonth: String): Flow<Budget?> = dao.observeBudgetByMonth(yearMonth)
+    fun observeBudgetByMonth(yearMonth: String): Flow<Budget?> = CurrencyManager.selected.flatMapLatest { dao.observeBudgetByMonth(yearMonth, it.name) }
 
     suspend fun insertCategoryBudget(categoryBudget: CategoryBudget): Long =
         dao.insertCategoryBudget(categoryBudget)

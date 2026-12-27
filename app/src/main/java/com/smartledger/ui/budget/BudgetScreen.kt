@@ -1,5 +1,6 @@
 package com.smartledger.ui.budget
 
+import com.smartledger.ui.theme.LocalLedgerCurrency
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -33,7 +34,8 @@ fun BudgetScreen(
     onBack: () -> Unit = {},
     viewModel: BudgetViewModel = viewModel()
 ) {
-    val budget by viewModel.budget.collectAsState()
+    val ledgerSymbol = LocalLedgerCurrency.current.symbol
+    val budget by viewModel.budget.collectAsState(initial = null)
     val monthExpense by viewModel.monthExpense.collectAsState(initial = 0.0)
     val monthIncome by viewModel.monthIncome.collectAsState(initial = 0.0)
     val expenseByCategory by viewModel.expenseByCategory.collectAsState(initial = emptyList())
@@ -93,7 +95,7 @@ fun BudgetScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(verticalAlignment = Alignment.Bottom) {
                             Text(
-                                text = "¥",
+                                text = "${ledgerSymbol}",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = SmartLedgerColors.fgSecondary,
                                 modifier = Modifier.padding(bottom = 4.dp)
@@ -116,12 +118,12 @@ fun BudgetScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "已用 ¥${CurrencyUtil.format(monthExpense)}",
+                                text = "已用 ${ledgerSymbol}${CurrencyUtil.format(monthExpense)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = SmartLedgerColors.fgSecondary
                             )
                             Text(
-                                text = "剩余 ¥${CurrencyUtil.format(remaining)}",
+                                text = "剩余 ${ledgerSymbol}${CurrencyUtil.format(remaining)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (remaining >= 0) SmartLedgerColors.income else SmartLedgerColors.expense
                             )
@@ -252,6 +254,7 @@ private fun CategoryBudgetItem(
     budget: Double,
     percent: Double
 ) {
+    val ledgerSymbol = LocalLedgerCurrency.current.symbol
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -287,12 +290,12 @@ private fun CategoryBudgetItem(
                 )
                 Row {
                     Text(
-                        text = "¥${CurrencyUtil.format(spent)}",
+                        text = "${ledgerSymbol}${CurrencyUtil.format(spent)}",
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                         color = SmartLedgerColors.fg
                     )
                     Text(
-                        text = " / ¥${CurrencyUtil.format(budget)}",
+                        text = " / ${ledgerSymbol}${CurrencyUtil.format(budget)}",
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                         color = SmartLedgerColors.fgSecondary
                     )
@@ -327,6 +330,7 @@ private fun EditBudgetDialog(
     onSave: (Double) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val ledgerSymbol = LocalLedgerCurrency.current.symbol
     var budgetText by remember {
         mutableStateOf(com.smartledger.util.CurrencyUtil.toEditableString(currentBudget))
     }
@@ -337,7 +341,7 @@ private fun EditBudgetDialog(
         label = "预算金额",
         value = budgetText,
         onValueChange = { budgetText = it },
-        prefix = "¥",
+        prefix = "${ledgerSymbol}",
         confirmText = "保存",
         onConfirm = {
             budgetText.toDoubleOrNull()?.let { onSave(it) }

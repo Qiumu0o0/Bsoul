@@ -142,6 +142,12 @@ class PaymentNotificationListener : NotificationListenerService() {
 
         val isGroupSummary =
             notification.flags and Notification.FLAG_GROUP_SUMMARY != 0
+        if (AustralianBankParser.supports(packageName)) {
+            if (!isGroupSummary) {
+                NotificationParser.parse(title, content, packageName)?.let { askUserConfirm(it, postTime) }
+            }
+            return
+        }
         val isMonitoredEarly = isMonitoredPackage(packageName)
         val isBankPkgEarly = isBankPackage(packageName)
 
@@ -308,6 +314,7 @@ class PaymentNotificationListener : NotificationListenerService() {
 
     /** 设置：模糊需确认（默认开）；或全部自动记账都确认 */
     private fun shouldAskConfirm(parsed: ParsedPayment): Boolean {
+        if (parsed.requiresConfirmation) return true
         val prefs = getSharedPreferences("smart_ledger", MODE_PRIVATE)
         if (prefs.getBoolean("confirm_all_auto", false)) return true
         if (!prefs.getBoolean("confirm_uncertain", true)) return false
@@ -322,6 +329,7 @@ class PaymentNotificationListener : NotificationListenerService() {
             paymentMethod = parsed.paymentMethod,
             notificationKey = parsed.notificationKey,
             transactionTime = postTime,
+            currency = parsed.currency,
             reason = parsed.uncertainReason ?: "识别结果不够确定",
             rawSnippet = parsed.rawSnippet
         )
@@ -331,7 +339,8 @@ class PaymentNotificationListener : NotificationListenerService() {
             pendingId,
             parsed.amount,
             parsed.paymentMethod,
-            parsed.uncertainReason
+            parsed.uncertainReason,
+            currency = parsed.currency
         )
         try {
             val intent = android.content.Intent(
@@ -358,7 +367,8 @@ class PaymentNotificationListener : NotificationListenerService() {
             parsed.type,
             parsed.merchant,
             parsed.paymentMethod,
-            postTime
+            postTime,
+            currency = parsed.currency
         )
 
         if (duplicate != null) {
@@ -391,7 +401,8 @@ class PaymentNotificationListener : NotificationListenerService() {
             note = null,
             source = "auto",
             notificationKey = parsed.notificationKey,
-            transactionTime = postTime
+            transactionTime = postTime,
+            currency = parsed.currency
         )
         val id = db.transactionDao().insert(transaction)
         Log.d(TAG, "Transaction saved: id=$id, type=${parsed.type}")
@@ -402,7 +413,8 @@ class PaymentNotificationListener : NotificationListenerService() {
             parsed.merchant,
             parsed.paymentMethod,
             parsed.type,
-            id
+            id,
+            currency = parsed.currency
         )
     }
 

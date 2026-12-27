@@ -5,7 +5,7 @@
 [![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-green.svg)](https://github.com/zixiwang0o0/Bsoul)
 
 一款 Android 本地智能记账应用：监听支付类通知自动入账，也支持手动记账、预算、统计与数据备份。  
-当前版本：**v1.0.38**
+当前版本：**v1.0.39**
 
 > 本项目 Fork 自 [huanghhcri/SmartLedger](https://github.com/huanghhcri/SmartLedger)，由 Zixi Wang 继续维护和扩展。
 
@@ -27,6 +27,8 @@
 - 新建与编辑复用同一记账页，可修改金额、日期、商户、备注、渠道与分类
 
 ### 📊 首页与统计
+- 顶部币种切换：CNY / AUD / USD / NZD / HKD / SGD / CAD / EUR / GBP；各币种独立记账、统计、预算与期初余额。
+- ANZ Plus / CommBank 英文交易推送初步识别，核对金额、币种和收支方向后确认入账；[通知格式来源与适配边界](docs/bank-notifications.md)。
 - **总余额**：期初 + 全部收入 − 全部支出，可点按设置期初
 - 今日支出、本月收支；支持切换历史月份
 - 日 / 周 / 月 / 年收支统计、分类占比与排行

@@ -17,7 +17,9 @@ data class ParsedPayment(
     /** 需确认时的简短原因（展示用） */
     val uncertainReason: String? = null,
     /** 通知原文片段，确认页展示 */
-    val rawSnippet: String? = null
+    val rawSnippet: String? = null,
+    val currency: String = "CNY",
+    val requiresConfirmation: Boolean = false
 )
 
 private data class AmountHit(
@@ -703,6 +705,7 @@ object NotificationParser {
     // 核心解析
     // ═══════════════════════════════════════════════════════
     fun parse(title: String, content: String, packageName: String): ParsedPayment? {
+        if (AustralianBankParser.supports(packageName)) return AustralianBankParser.parse(title, content, packageName)
         val rawText = normalizeNotificationText("$title $content")
 
         if (isCreditProductPayment(rawText)) return null

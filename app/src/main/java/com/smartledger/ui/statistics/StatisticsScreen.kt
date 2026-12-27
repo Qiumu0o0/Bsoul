@@ -1,5 +1,6 @@
 package com.smartledger.ui.statistics
 
+import com.smartledger.ui.theme.LocalLedgerCurrency
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -247,6 +248,7 @@ private fun DonutChartSection(
     categoryMap: Map<Long, Category>,
     chartColors: List<Color>
 ) {
+    val ledgerSymbol = LocalLedgerCurrency.current.symbol
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -307,7 +309,7 @@ private fun DonutChartSection(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "¥${CurrencyUtil.format(periodExpense)}",
+                    text = "${ledgerSymbol}${CurrencyUtil.format(periodExpense)}",
                     style = MaterialTheme.typography.headlineLarge.copy(
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
@@ -332,6 +334,7 @@ private fun CategoryRankingItem(
     totalExpense: Double,
     maxExpense: Double
 ) {
+    val ledgerSymbol = LocalLedgerCurrency.current.symbol
     val percentage = if (totalExpense > 0) (categoryTotal.total / totalExpense * 100) else 0.0
     val barWidth = if (maxExpense > 0) (categoryTotal.total / maxExpense).toFloat() else 0f
 
@@ -387,7 +390,7 @@ private fun CategoryRankingItem(
         // 金额 + 百分比
         Column(horizontalAlignment = Alignment.End) {
             Text(
-                text = "¥${CurrencyUtil.format(categoryTotal.total)}",
+                text = "${ledgerSymbol}${CurrencyUtil.format(categoryTotal.total)}",
                 style = MaterialTheme.typography.bodyMedium.copy(
                     fontFamily = FontFamily.Monospace
                 ),

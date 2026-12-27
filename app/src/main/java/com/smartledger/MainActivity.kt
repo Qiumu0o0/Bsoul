@@ -238,6 +238,11 @@ fun MainApp() {
 
     Scaffold(
         containerColor = SmartLedgerColors.bg,
+        topBar = {
+            if (currentRoute != "permission") {
+                com.smartledger.ui.components.CurrencySwitcher(enabled = currentRoute?.startsWith("record/") != true)
+            }
+        },
         bottomBar = {
             if (currentRoute != "permission" && currentRoute != "search") {
                 NavigationBar(

@@ -95,6 +95,8 @@ data class ExtendedColors(
     )
 )
 
+val LocalLedgerCurrency = staticCompositionLocalOf { com.smartledger.util.LedgerCurrency.CNY }
+
 val LocalExtendedColors = staticCompositionLocalOf { ExtendedColors() }
 
 // ═══════════════════════════════════════════════════════
@@ -172,6 +174,7 @@ fun SmartLedgerTheme(
     syncSystemBars: Boolean = true,
     content: @Composable () -> Unit
 ) {
+    val ledgerCurrency by com.smartledger.util.CurrencyManager.selected.collectAsState()
     val themeMode by ThemeManager.themeMode
     val isDark = when (themeMode) {
         ThemeMode.DARK -> true
@@ -210,6 +213,7 @@ fun SmartLedgerTheme(
 
     CompositionLocalProvider(
         LocalExtendedColors provides extendedColors,
+        LocalLedgerCurrency provides ledgerCurrency,
         LocalContentColor provides colorScheme.onBackground
     ) {
         MaterialTheme(

@@ -4,10 +4,20 @@ import com.smartledger.data.db.dao.TransactionDao
 import com.smartledger.data.db.dao.CategoryTotal
 import com.smartledger.data.db.entity.Transaction
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import com.smartledger.util.CurrencyManager
 
-class TransactionRepository(private val dao: TransactionDao) {
+@OptIn(ExperimentalCoroutinesApi::class)
+class TransactionRepository(
+    private val dao: TransactionDao,
+    private val selectedCurrency: kotlinx.coroutines.flow.StateFlow<com.smartledger.util.LedgerCurrency> = CurrencyManager.selected
+) {
 
-    val allTransactions: Flow<List<Transaction>> = dao.getAll()
+    private fun <T> byCurrency(query: (String) -> Flow<T>): Flow<T> =
+        selectedCurrency.flatMapLatest { query(it.name) }
+
+    val allTransactions: Flow<List<Transaction>> = byCurrency { dao.getAll(it) }
 
     suspend fun insert(transaction: Transaction): Long = dao.insert(transaction)
 
@@ -20,29 +30,29 @@ class TransactionRepository(private val dao: TransactionDao) {
     suspend fun getByNotificationKey(key: String): Transaction? = dao.getByNotificationKey(key)
 
     fun getByTimeRange(startTime: Long, endTime: Long): Flow<List<Transaction>> =
-        dao.getByTimeRange(startTime, endTime)
+        byCurrency { dao.getByTimeRange(startTime, endTime, currency = it) }
 
     fun getExpenseSum(startTime: Long, endTime: Long, excludeMonthly: Boolean = false): Flow<Double> =
-        dao.getExpenseSum(startTime, endTime, excludeMonthly)
+        byCurrency { dao.getExpenseSum(startTime, endTime, excludeMonthly, currency = it) }
 
     fun getIncomeSum(startTime: Long, endTime: Long): Flow<Double> =
-        dao.getIncomeSum(startTime, endTime)
+        byCurrency { dao.getIncomeSum(startTime, endTime, currency = it) }
 
     fun getStatisticalIncomeSum(startTime: Long, endTime: Long): Flow<Double> =
-        dao.getStatisticalIncomeSum(startTime, endTime)
+        byCurrency { dao.getStatisticalIncomeSum(startTime, endTime, currency = it) }
 
-    fun getTotalExpenseSum(): Flow<Double> = dao.getTotalExpenseSum()
+    fun getTotalExpenseSum(): Flow<Double> = byCurrency { dao.getTotalExpenseSum(currency = it) }
 
-    fun getTotalIncomeSum(): Flow<Double> = dao.getTotalIncomeSum()
+    fun getTotalIncomeSum(): Flow<Double> = byCurrency { dao.getTotalIncomeSum(currency = it) }
 
     fun getExpenseByCategory(categoryId: Long, startTime: Long, endTime: Long): Flow<Double> =
-        dao.getExpenseByCategory(categoryId, startTime, endTime)
+        byCurrency { dao.getExpenseByCategory(categoryId, startTime, endTime, currency = it) }
 
     fun getExpenseGroupByCategory(startTime: Long, endTime: Long, excludeMonthly: Boolean = false): Flow<List<CategoryTotal>> =
-        dao.getExpenseGroupByCategory(startTime, endTime, excludeMonthly)
+        byCurrency { dao.getExpenseGroupByCategory(startTime, endTime, excludeMonthly, currency = it) }
 
     fun getGroupByCategory(type: String, startTime: Long, endTime: Long, excludeMonthly: Boolean = false): Flow<List<CategoryTotal>> =
-        dao.getGroupByCategory(type, startTime, endTime, excludeMonthly)
+        byCurrency { dao.getGroupByCategory(type, startTime, endTime, excludeMonthly, currency = it) }
 
-    fun search(keyword: String): Flow<List<Transaction>> = dao.search(keyword)
+    fun search(keyword: String): Flow<List<Transaction>> = byCurrency { dao.search(keyword, currency = it) }
 }

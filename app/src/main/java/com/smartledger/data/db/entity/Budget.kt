@@ -1,5 +1,6 @@
 package com.smartledger.data.db.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -10,5 +11,7 @@ data class Budget(
     val yearMonth: String,
     val totalIncomeTarget: Double? = null,
     val totalExpenseLimit: Double? = null,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "'CNY'")
+    val currency: String = "CNY"
 )

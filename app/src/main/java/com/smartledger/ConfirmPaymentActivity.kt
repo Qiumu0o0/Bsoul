@@ -84,6 +84,9 @@ class ConfirmPaymentActivity : ComponentActivity() {
         setContent {
             SmartLedgerTheme(syncSystemBars = false) {
                 val scope = rememberCoroutineScope()
+                var confirmedCurrency by remember {
+                    mutableStateOf(com.smartledger.util.LedgerCurrency.fromCode(pending.currency))
+                }
                 var amountText by remember {
                     mutableStateOf(
                         if (pending.amount > 0) {
@@ -168,6 +171,11 @@ class ConfirmPaymentActivity : ComponentActivity() {
                                 )
                             }
 
+                            com.smartledger.ui.components.CurrencyPicker(
+                                confirmedCurrency,
+                                { confirmedCurrency = it },
+                                enabled = !saving
+                            )
                             OutlinedTextField(
                                 value = amountText,
                                 onValueChange = { raw ->
@@ -176,7 +184,7 @@ class ConfirmPaymentActivity : ComponentActivity() {
                                     }
                                 },
                                 label = { Text("金额") },
-                                prefix = { Text("¥") },
+                                prefix = { Text(confirmedCurrency.symbol) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 modifier = Modifier.fillMaxWidth(),
@@ -234,6 +242,7 @@ class ConfirmPaymentActivity : ComponentActivity() {
                                     val ok = saveConfirmed(
                                         pending = pending,
                                         amount = amount,
+                                        currency = confirmedCurrency.name,
                                         type = type,
                                         merchant = merchant.trim().ifBlank { null }
                                     )
@@ -246,7 +255,7 @@ class ConfirmPaymentActivity : ComponentActivity() {
                                         )
                                         Toast.makeText(
                                             this@ConfirmPaymentActivity,
-                                            if (ok) "已记入 ¥${CurrencyUtil.format(amount)}"
+                                            if (ok) "已记入 ${confirmedCurrency.symbol}${CurrencyUtil.format(amount)}"
                                             else "保存失败",
                                             Toast.LENGTH_SHORT
                                         ).show()
@@ -283,6 +292,7 @@ class ConfirmPaymentActivity : ComponentActivity() {
     private suspend fun saveConfirmed(
         pending: PendingConfirmStore.Pending,
         amount: Double,
+        currency: String,
         type: String,
         merchant: String?
     ): Boolean = withContext(Dispatchers.IO) {
@@ -295,7 +305,8 @@ class ConfirmPaymentActivity : ComponentActivity() {
                 type,
                 merchant,
                 pending.paymentMethod,
-                pending.transactionTime
+                pending.transactionTime,
+                currency = currency
             )
             if (duplicate != null) {
                 com.smartledger.service.DedupHelper.mergeIfDuplicate(
@@ -330,7 +341,8 @@ class ConfirmPaymentActivity : ComponentActivity() {
                     note = pending.reason?.let { "确认入账：$it" },
                     source = "auto",
                     notificationKey = pending.notificationKey,
-                    transactionTime = pending.transactionTime
+                    transactionTime = pending.transactionTime,
+                    currency = currency
                 )
             )
             NotificationStyle.notifyPaymentDetected(
@@ -339,7 +351,8 @@ class ConfirmPaymentActivity : ComponentActivity() {
                 merchant,
                 pending.paymentMethod,
                 type,
-                id
+                id,
+                currency = currency
             )
             true
         } catch (e: Exception) {

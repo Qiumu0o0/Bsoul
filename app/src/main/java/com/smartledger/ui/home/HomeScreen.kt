@@ -1,5 +1,6 @@
 package com.smartledger.ui.home
 
+import com.smartledger.ui.theme.LocalLedgerCurrency
 import android.content.Context
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -46,6 +47,7 @@ fun HomeScreen(
     onExport: () -> Unit = {},
     viewModel: HomeViewModel = viewModel()
 ) {
+    val ledgerSymbol = LocalLedgerCurrency.current.symbol
     val todayExpense by viewModel.todayExpense.collectAsState()
     val monthExpense by viewModel.monthExpense.collectAsState()
     val monthIncome by viewModel.monthIncome.collectAsState()
@@ -277,7 +279,7 @@ fun HomeScreen(
             onDismissRequest = { showDeleteConfirm = false },
             iconTint = SmartLedgerColors.expense,
             title = "删除账单",
-            text = "确定要删除这条 ${if (editingTransaction!!.type == "expense") "支出" else "收入"} ¥${CurrencyUtil.format(editingTransaction!!.amount)} 的记录吗？\n\n删除后无法恢复。",
+            text = "确定要删除这条 ${if (editingTransaction!!.type == "expense") "支出" else "收入"} ${ledgerSymbol}${CurrencyUtil.format(editingTransaction!!.amount)} 的记录吗？\n\n删除后无法恢复。",
             confirmText = "删除",
             confirmColor = SmartLedgerColors.expense,
             onConfirm = {
@@ -302,7 +304,7 @@ fun HomeScreen(
                     initialBalanceInput = raw
                 }
             },
-            prefix = "¥",
+            prefix = "${ledgerSymbol}",
             confirmText = "保存",
             onConfirm = {
                 val amount = initialBalanceInput.toDoubleOrNull() ?: 0.0
@@ -420,6 +422,7 @@ private fun TotalBalanceCard(
     cumulativeNet: Double,
     onClick: () -> Unit
 ) {
+    val ledgerSymbol = LocalLedgerCurrency.current.symbol
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -469,7 +472,7 @@ private fun TotalBalanceCard(
 
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
-                    text = "¥",
+                    text = "${ledgerSymbol}",
                     style = MaterialTheme.typography.titleLarge,
                     color = SmartLedgerColors.fgSecondary,
                     modifier = Modifier.padding(bottom = 2.dp)
@@ -494,10 +497,10 @@ private fun TotalBalanceCard(
 
             Text(
                 text = buildString {
-                    append("期初 ¥${CurrencyUtil.format(initialBalance)}")
+                    append("期初 ${ledgerSymbol}${CurrencyUtil.format(initialBalance)}")
                     append("  ·  记账结余 ")
                     if (cumulativeNet >= 0) append("+")
-                    append("¥${CurrencyUtil.format(cumulativeNet)}")
+                    append("${ledgerSymbol}${CurrencyUtil.format(cumulativeNet)}")
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = SmartLedgerColors.fgSecondary
@@ -561,6 +564,7 @@ private fun BalanceSection(
     yearMonthLabel: String = DateUtil.getCurrentYearMonth(),
     isCurrentMonth: Boolean = true
 ) {
+    val ledgerSymbol = LocalLedgerCurrency.current.symbol
     val balance = monthIncome - monthExpense
 
     Column(
@@ -578,7 +582,7 @@ private fun BalanceSection(
         // 大字金额
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
-                text = "¥",
+                text = "${ledgerSymbol}",
                 style = MaterialTheme.typography.titleLarge,
                 color = SmartLedgerColors.fgSecondary,
                 modifier = Modifier.padding(bottom = 4.dp)
@@ -619,7 +623,7 @@ private fun BalanceSection(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "¥${CurrencyUtil.format(monthIncome)}",
+                    text = "${ledgerSymbol}${CurrencyUtil.format(monthIncome)}",
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = FontFamily.Monospace
                     ),
@@ -645,7 +649,7 @@ private fun BalanceSection(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "¥${CurrencyUtil.format(balance)}",
+                    text = "${ledgerSymbol}${CurrencyUtil.format(balance)}",
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = FontFamily.Monospace
                     ),
@@ -663,7 +667,7 @@ private fun BalanceSection(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = if (isCurrentMonth) "¥${CurrencyUtil.format(todayExpense)}"
+                    text = if (isCurrentMonth) "${ledgerSymbol}${CurrencyUtil.format(todayExpense)}"
                     else "—",
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = FontFamily.Monospace
@@ -715,6 +719,7 @@ private fun TransactionItem(
     onLongClick: (() -> Unit)? = null,
     onClick: (() -> Unit)? = null
 ) {
+    val ledgerSymbol = LocalLedgerCurrency.current.symbol
     val dotColor = categoryColor ?: when (categoryName) {
         "餐饮" -> SmartLedgerColors.expense
         "交通" -> Color(0xFF3E63DD)
@@ -771,7 +776,7 @@ private fun TransactionItem(
         // 金额 + 时间
         Column(horizontalAlignment = Alignment.End) {
             Text(
-                text = "${if (transaction.type == "expense") "-" else "+"}¥${CurrencyUtil.format(transaction.amount)}",
+                text = "${if (transaction.type == "expense") "-" else "+"}${ledgerSymbol}${CurrencyUtil.format(transaction.amount)}",
                 style = MaterialTheme.typography.bodyMedium.copy(
                     fontFamily = FontFamily.Monospace
                 ),
@@ -864,6 +869,7 @@ private fun EditTransactionDialog(
     onSave: (Transaction) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val ledgerSymbol = LocalLedgerCurrency.current.symbol
     var amountText by remember { mutableStateOf(CurrencyUtil.toEditableString(transaction.amount)) }
     var merchant by remember { mutableStateOf(transaction.merchant ?: "") }
     var note by remember { mutableStateOf(transaction.note ?: "") }
@@ -893,7 +899,7 @@ private fun EditTransactionDialog(
                     value = amountText,
                     onValueChange = { if (it.matches(Regex("^\\d*\\.?\\d{0,2}$"))) amountText = it },
                     label = { Text("金额") },
-                    prefix = { Text("¥") },
+                    prefix = { Text("${ledgerSymbol}") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(

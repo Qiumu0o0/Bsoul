@@ -1,5 +1,6 @@
 package com.smartledger.ui.home
 
+import com.smartledger.ui.theme.LocalLedgerCurrency
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -225,6 +226,7 @@ private fun FilterPill(text: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun SearchResultItem(transaction: Transaction, categoryName: String) {
+    val ledgerSymbol = LocalLedgerCurrency.current.symbol
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
@@ -287,7 +289,7 @@ private fun SearchResultItem(transaction: Transaction, categoryName: String) {
                 )
             }
             Text(
-                text = "${if (transaction.type == "expense") "-" else "+"}￥${CurrencyUtil.format(transaction.amount)}",
+                text = "${if (transaction.type == "expense") "-" else "+"}${ledgerSymbol}${CurrencyUtil.format(transaction.amount)}",
                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                 fontWeight = FontWeight.Bold,
                 color = if (transaction.type == "expense") SmartLedgerColors.expense else SmartLedgerColors.income

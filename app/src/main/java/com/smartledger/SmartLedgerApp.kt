@@ -20,6 +20,7 @@ class SmartLedgerApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.smartledger.util.CurrencyManager.init(this)
         // 主题与主界面一致，供确认弹窗等独立 Activity 使用
         val prefs = getSharedPreferences("smart_ledger", MODE_PRIVATE)
         val savedTheme = prefs.getString("theme_mode", "SYSTEM")

@@ -32,5 +32,7 @@ data class Transaction(
     val transactionTime: Long,
     val createdAt: Long = System.currentTimeMillis(),
     @ColumnInfo(defaultValue = "0")
-    val excludeFromMonthlyStatistics: Boolean = false
+    val excludeFromMonthlyStatistics: Boolean = false,
+    @ColumnInfo(defaultValue = "'CNY'")
+    val currency: String = "CNY"
 )
