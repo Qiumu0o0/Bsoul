@@ -5,7 +5,7 @@
 [![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-green.svg)](https://github.com/zixiwang0o0/Bsoul)
 
 一款 Android 本地智能记账应用：监听支付类通知自动入账，也支持手动记账、预算、统计与数据备份。  
-当前版本：**v1.0.37**
+当前版本：**v1.0.38**
 
 > 本项目 Fork 自 [huanghhcri/SmartLedger](https://github.com/huanghhcri/SmartLedger)，由 Zixi Wang 继续维护和扩展。
 

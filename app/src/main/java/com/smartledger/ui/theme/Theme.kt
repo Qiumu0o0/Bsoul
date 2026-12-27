@@ -28,9 +28,10 @@ val BorderSubtle = Color(0xFFF0F0EC)
 val DarkBackground = Color(0xFF111113)
 val DarkSurface = Color(0xFF1A1A1E)
 val DarkSurfaceHover = Color(0xFF232328)
-val DarkForeground = Color(0xFFE8E8EA)
-val DarkForegroundSecondary = Color(0xFF8A8A8E)
-val DarkBorder = Color(0xFF2A2A2E)
+val DarkForeground = Color(0xFFF1F1F4)
+val DarkForegroundSecondary = Color(0xFFABABB5)
+val DarkBorder = Color(0xFF3A3A44)
+val DarkOutline = Color(0xFF747480)
 val DarkBorderSubtle = Color(0xFF222226)
 
 // 强调色
@@ -43,6 +44,10 @@ val ExpenseGreen = Color(0xFF2D9D63)
 val ExpenseGreenDim = Color(0x1A2D9D63)
 val IncomeRed = Color(0xFFD94848)
 val IncomeRedDim = Color(0x1AD94848)
+val DarkExpenseGreen = Color(0xFF69CD96)
+val DarkExpenseGreenDim = Color(0x2669CD96)
+val DarkIncomeRed = Color(0xFFFF858D)
+val DarkIncomeRedDim = Color(0x26FF858D)
 
 // 图表色
 val ChartGray1 = Color(0xFF94A3B8)
@@ -62,7 +67,7 @@ val DarkChartGray6 = Color(0xFF7E96B5)
 // 底部导航
 val NavUnselected = Color(0xFFB0B0B0)
 val NavSelected = Foreground
-val DarkNavUnselected = Color(0xFF666668)
+val DarkNavUnselected = Color(0xFF9B9BA6)
 val DarkNavSelected = DarkForeground
 
 // ═══════════════════════════════════════════════════════
@@ -123,18 +128,18 @@ private val DarkColorScheme = darkColorScheme(
     primaryContainer = Color(0xFF2D2466),
     onPrimaryContainer = Color(0xFFCBC2FF),
     secondary = DarkForegroundSecondary,
-    onSecondary = Color.White,
+    onSecondary = DarkBackground,
     secondaryContainer = DarkSurfaceHover,
     onSecondaryContainer = DarkForeground,
-    tertiary = IncomeRed,
-    onTertiary = Color.White,
+    tertiary = DarkIncomeRed,
+    onTertiary = Color(0xFF4D1520),
     background = DarkBackground,
     onBackground = DarkForeground,
     surface = DarkSurface,
     onSurface = DarkForeground,
     surfaceVariant = DarkSurfaceHover,
     onSurfaceVariant = DarkForegroundSecondary,
-    outline = DarkBorder,
+    outline = DarkOutline,
     outlineVariant = DarkBorderSubtle,
 )
 
@@ -177,6 +182,10 @@ fun SmartLedgerTheme(
     val colorScheme = if (isDark) DarkColorScheme else LightColorScheme
 
     val extendedColors = if (isDark) ExtendedColors(
+        expense = DarkExpenseGreen,
+        expenseDim = DarkExpenseGreenDim,
+        income = DarkIncomeRed,
+        incomeDim = DarkIncomeRedDim,
         accentDim = DarkAccentDim,
         background = DarkBackground,
         surface = DarkSurface,
@@ -199,7 +208,10 @@ fun SmartLedgerTheme(
         }
     }
 
-    CompositionLocalProvider(LocalExtendedColors provides extendedColors) {
+    CompositionLocalProvider(
+        LocalExtendedColors provides extendedColors,
+        LocalContentColor provides colorScheme.onBackground
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography,

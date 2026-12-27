@@ -244,7 +244,11 @@ fun RecordScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("不计入月度统计", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "不计入月度统计",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SmartLedgerColors.fg
+                        )
                         Text(
                             "仍计入总支出和总余额，账单保留",
                             style = MaterialTheme.typography.bodySmall,
@@ -253,7 +257,15 @@ fun RecordScreen(
                     }
                     Switch(
                         checked = excludeFromMonthlyStatistics,
-                        onCheckedChange = { excludeFromMonthlyStatistics = it }
+                        onCheckedChange = { excludeFromMonthlyStatistics = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = SmartLedgerColors.accent,
+                            checkedBorderColor = SmartLedgerColors.accent,
+                            uncheckedThumbColor = SmartLedgerColors.fgSecondary,
+                            uncheckedTrackColor = SmartLedgerColors.surfaceHover,
+                            uncheckedBorderColor = MaterialTheme.colorScheme.outline
+                        )
                     )
                 }
             }

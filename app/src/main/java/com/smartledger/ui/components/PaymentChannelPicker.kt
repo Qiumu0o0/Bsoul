@@ -20,7 +20,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smartledger.ui.theme.SmartLedgerColors
@@ -80,8 +79,10 @@ fun PaymentChannelPicker(
                     label = { Text(method, fontSize = 12.sp) },
                     shape = RoundedCornerShape(8.dp),
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = SmartLedgerColors.accent,
-                        selectedLabelColor = Color.White
+                        containerColor = SmartLedgerColors.surfaceHover,
+                        labelColor = SmartLedgerColors.fg,
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 )
             }
@@ -94,8 +95,10 @@ fun PaymentChannelPicker(
                 label = { Text(PaymentMethods.CUSTOM_LABEL, fontSize = 12.sp) },
                 shape = RoundedCornerShape(8.dp),
                 colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = SmartLedgerColors.accent,
-                    selectedLabelColor = Color.White
+                    containerColor = SmartLedgerColors.surfaceHover,
+                    labelColor = SmartLedgerColors.fg,
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             )
         }
@@ -113,7 +116,12 @@ fun PaymentChannelPicker(
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = SmartLedgerColors.fg,
+                    unfocusedTextColor = SmartLedgerColors.fg,
+                    focusedPlaceholderColor = SmartLedgerColors.fgSecondary,
+                    unfocusedPlaceholderColor = SmartLedgerColors.fgSecondary,
                     focusedBorderColor = SmartLedgerColors.accent,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
                     cursorColor = SmartLedgerColors.accent
                 )
             )
