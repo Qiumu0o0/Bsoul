@@ -15,8 +15,8 @@ android {
         applicationId = "com.smartledger"
         minSdk = 26
         targetSdk = 35
-        versionCode = 40
-        versionName = "1.0.40"
+        versionCode = 41
+        versionName = "1.0.41"
     }
 
     // ═══ 签名配置（从 local.properties 安全读取）═══
@@ -58,11 +58,19 @@ android {
     buildFeatures {
         compose = true
     }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+        }
+    }
 }
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 
     // Compose BOM
     val composeBom = platform(libs.androidx.compose.bom)
@@ -94,6 +102,9 @@ dependencies {
 
     // WorkManager
     implementation("androidx.work:work-runtime-ktx:2.10.0")
+
+    // Local PDF text extraction; no statement uploads.
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
 
     // Debug
     debugImplementation(libs.androidx.compose.ui.tooling)

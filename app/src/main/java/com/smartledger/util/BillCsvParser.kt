@@ -24,7 +24,7 @@ data class BillCsvEntry(
 
 data class BillCsvPreview(
     val format: String, val entries: List<BillCsvEntry>, val skipped: Int,
-    val invalid: Int, val issues: List<String>
+    val invalid: Int, val issues: List<String>, val warnings: List<String> = emptyList()
 )
 
 /** Header-based, local-only CSV parsing. No database writes and no lenient date fallback. */

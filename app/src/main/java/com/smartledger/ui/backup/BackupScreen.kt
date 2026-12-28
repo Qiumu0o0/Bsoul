@@ -30,11 +30,15 @@ import com.smartledger.util.CsvExporter
 import com.smartledger.util.CsvImporter
 import com.smartledger.util.BillCsvFormat
 import com.smartledger.util.BillCsvPreview
+import com.smartledger.util.PdfBillImporter
 import com.smartledger.util.LedgerCurrency
 import com.smartledger.ui.components.CurrencyPicker
 import com.smartledger.ui.theme.LocalLedgerCurrency
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -129,6 +133,28 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
 
     fun dismissPreview() { _preview.value = null }
 
+    fun previewPdf(context: Context, uri: android.net.Uri, currency: String, yearText: String, password: String) {
+        if (_isRestoring.value) return
+        val year = yearText.trim().takeIf { it.isNotEmpty() }
+        if (year != null && (!year.matches(Regex("\\d{4}")) || year.toInt() !in 1900..2200)) {
+            _restoreResult.value = CsvImporter.ImportReport(error = "年份应为 1900 至 2200 的四位数字")
+            return
+        }
+        viewModelScope.launch {
+            _isRestoring.value = true
+            try {
+                PdfBillImporter.previewFromUri(context, uri, currency, year?.toInt(), password)
+                    .onSuccess { data ->
+                        if (data.entries.isEmpty()) _restoreResult.value = CsvImporter.ImportReport(
+                            format = data.format, skipped = data.skipped, invalid = data.invalid,
+                            issues = (data.issues + data.warnings).take(5)
+                        ) else _preview.value = data
+                    }
+                    .onFailure { _restoreResult.value = CsvImporter.ImportReport(error = it.message ?: "无法读取 PDF 账单") }
+            } finally { _isRestoring.value = false }
+        }
+    }
+
     fun importPrepared(context: Context, data: BillCsvPreview) {
         if (_isRestoring.value) return
         _preview.value = null
@@ -178,6 +204,8 @@ fun BackupScreen(
     var importCurrency by remember(selectedCurrency) { mutableStateOf(selectedCurrency) }
     var importFormat by remember { mutableStateOf(BillCsvFormat.AUTO) }
     var formatMenu by remember { mutableStateOf(false) }
+    var pdfYear by remember { mutableStateOf("") }
+    var pdfPassword by remember { mutableStateOf("") }
 
     val lastBackup = backupHistory.firstOrNull()
 
@@ -198,6 +226,15 @@ fun BackupScreen(
             } catch (_: Exception) {
             }
             viewModel.previewFromUri(context, uri, importFormat, importCurrency.name)
+        }
+    }
+
+    val openPdfLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.previewPdf(context, uri, importCurrency.name, pdfYear, pdfPassword)
+            pdfPassword = ""
         }
     }
 
@@ -335,6 +372,39 @@ fun BackupScreen(
                 }
             }
 
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                    colors = CardDefaults.cardColors(containerColor = SmartLedgerColors.surface)
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("导入 PDF 银行账单", style = MaterialTheme.typography.titleMedium)
+                        Text("支持可复制文字、含日期/摘要/金额或借贷列的表格。扫描件暂不支持。解析在本机完成，确认预览后才入账。",
+                            style = MaterialTheme.typography.bodySmall, color = SmartLedgerColors.fgSecondary)
+                        Text("默认币种（文件有币种列时优先读取文件）", style = MaterialTheme.typography.bodySmall)
+                        CurrencyPicker(importCurrency, { importCurrency = it }, enabled = !isRestoring)
+                        OutlinedTextField(
+                            value = pdfYear, onValueChange = { pdfYear = it.take(4) },
+                            label = { Text("省略年份时使用的年份（可选）") },
+                            supportingText = { Text("如日期为 28 Dec，请填 2026；仅适用于不跨年的账单。") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true, enabled = !isRestoring, modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = pdfPassword, onValueChange = { pdfPassword = it },
+                            label = { Text("PDF 文件密码（可选）") },
+                            supportingText = { Text("仅用于打开本次文件，不保存密码。") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            singleLine = true, enabled = !isRestoring, modifier = Modifier.fillMaxWidth()
+                        )
+                        Button(enabled = !isRestoring && !isBackingUp, onClick = {
+                            openPdfLauncher.launch(arrayOf("application/pdf"))
+                        }) { Text(if (isRestoring) "处理中…" else "选择 PDF 文件") }
+                    }
+                }
+            }
+
             item { Spacer(modifier = Modifier.height(12.dp)) }
 
             item {
@@ -438,6 +508,7 @@ fun BackupScreen(
                     if (data.format != BillCsvFormat.BSOUL.label) Text("\u94f6\u884c\u4e0e\u652f\u4ed8\u5e73\u53f0\u53ef\u80fd\u8bb0\u8f7d\u540c\u4e00\u7b14\u6536\u652f\uff0c\u8bf7\u907f\u514d\u91cd\u53e0\u5bfc\u5165\u3002", style = MaterialTheme.typography.bodySmall)
                     if (data.entries.any { it.dateOnly }) Text("\u90e8\u5206\u94f6\u884c\u8bb0\u5f55\u53ea\u6709\u65e5\u671f\uff0c\u4e0d\u4f1a\u4e0e\u5b9e\u65f6\u901a\u77e5\u81ea\u52a8\u5408\u5e76\u3002", style = MaterialTheme.typography.bodySmall)
                     data.issues.forEach { Text(it, color = SmartLedgerColors.expense, style = MaterialTheme.typography.bodySmall) }
+                    data.warnings.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
                 }
             },
             confirmButton = { TextButton(onClick = { viewModel.importPrepared(context, data) }) { Text("\u786e\u8ba4\u5bfc\u5165") } },

@@ -7,3 +7,6 @@
 -keep class com.smartledger.service.PackageReplacedReceiver { *; }
 -keep class com.smartledger.service.SmsReceiver { *; }
 -keep class com.smartledger.util.ListenerRebindWorker { *; }
+
+# Optional JPEG2000 image decoder is not bundled; PDF imports extract text only.
+-dontwarn com.gemalto.jp2.JP2Decoder
