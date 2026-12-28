@@ -196,10 +196,7 @@ object BackupStorage {
     fun countCsvRecords(context: Context, entry: Entry): Int {
         return try {
             openReader(context, entry)?.use { reader ->
-                var n = 0
-                reader.readLine() // header
-                reader.lineSequence().forEach { if (it.isNotBlank()) n++ }
-                n
+                (BillCsvParser.records(reader.readText(), ',').size - 1).coerceAtLeast(0)
             } ?: 0
         } catch (_: Exception) {
             0

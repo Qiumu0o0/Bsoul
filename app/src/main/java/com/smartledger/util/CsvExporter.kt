@@ -71,7 +71,7 @@ object CsvExporter {
     ): Uri? {
         val sb = StringBuilder()
         sb.append('\uFEFF')
-        sb.append("日期,时间,类型,金额,分类,商户,支付方式,备注,来源,不计入月度统计,币种\n")
+        sb.append("日期,时间,类型,金额,分类,商户,支付方式,备注,来源,不计入月度统计,币种,导入标识\n")
 
         val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA)
         val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.CHINA)
@@ -84,15 +84,16 @@ object CsvExporter {
             val merchant = escapeCsv(t.merchant ?: "")
             val method = escapeCsv(t.paymentMethod ?: "")
             val note = escapeCsv(t.note ?: "")
-            val source = if (t.source == "auto") "自动" else "手动"
-            sb.append("$date,$time,$type,${t.amount},$category,$merchant,$method,$note,$source,${if (t.excludeFromMonthlyStatistics) "是" else "否"},${t.currency}\n")
+            val source = when (t.source) { "auto" -> "自动"; "sms" -> "短信"; "csv" -> "导入"; else -> "手动" }
+            val importKey = escapeCsv(t.notificationKey?.takeIf { it.startsWith("csv:") }.orEmpty())
+            sb.append("$date,$time,$type,${t.amount},${escapeCsv(category)},$merchant,$method,$note,$source,${if (t.excludeFromMonthlyStatistics) "是" else "否"},${t.currency},$importKey\n")
         }
 
         return BackupStorage.writeCsv(context, fileName, sb.toString())
     }
 
     private fun escapeCsv(value: String): String {
-        return if (value.contains(",") || value.contains("\"") || value.contains("\n")) {
+        return if (value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r")) {
             "\"${value.replace("\"", "\"\"")}\""
         } else {
             value

@@ -2,160 +2,127 @@ package com.smartledger.util
 
 import android.content.Context
 import android.net.Uri
+import androidx.room.withTransaction
 import com.smartledger.data.db.AppDatabase
 import com.smartledger.data.db.entity.Transaction
+import com.smartledger.service.SmartCategorizer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.text.SimpleDateFormat
-import java.util.*
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 
 object CsvImporter {
+    data class ImportReport(
+        val format: String = "", val added: Int = 0, val duplicates: Int = 0,
+        val skipped: Int = 0, val invalid: Int = 0, val issues: List<String> = emptyList(),
+        val error: String? = null
+    )
 
-    /**
-     * 按文件名恢复（扫描 MediaStore + 各备份目录）
-     */
-    suspend fun restore(context: Context, fileName: String): Int = withContext(Dispatchers.IO) {
-        val entry = BackupStorage.listBackups(context).firstOrNull { it.fileName == fileName }
-            ?: return@withContext -1
-        restoreFromEntry(context, entry)
+    private fun readText(input: InputStream): String {
+        val bytes = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            require(bytes.size() + count <= BillCsvParser.MAX_BYTES) { "CSV 文件不能超过 20 MB，请分批导入" }
+            bytes.write(buffer, 0, count)
+        }
+        return BillCsvParser.decode(bytes.toByteArray())
     }
 
-    suspend fun restoreFromEntry(context: Context, entry: BackupStorage.Entry): Int =
-        withContext(Dispatchers.IO) {
-            val reader = BackupStorage.openReader(context, entry) ?: return@withContext -1
-            reader.use { restoreFromReader(context, it) }
-        }
-
-    /** 从用户选择的文件 Uri 恢复（SAF） */
-    suspend fun restoreFromUri(context: Context, uri: Uri): Int = withContext(Dispatchers.IO) {
+    suspend fun previewFromUri(
+        context: Context, uri: Uri, format: BillCsvFormat = BillCsvFormat.AUTO,
+        currency: String = CurrencyManager.selected.value.name
+    ): Result<BillCsvPreview> = withContext(Dispatchers.IO) {
         try {
-            val input = context.contentResolver.openInputStream(uri) ?: return@withContext -1
-            BufferedReader(InputStreamReader(input, Charsets.UTF_8)).use { reader ->
-                restoreFromReader(context, reader)
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-            -1
-        }
+            val input = requireNotNull(context.contentResolver.openInputStream(uri)) { "无法打开 CSV 文件" }
+            Result.success(input.use { BillCsvParser.parse(readText(it), format, currency) })
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { Result.failure(e) }
     }
 
-    private suspend fun restoreFromReader(context: Context, reader: BufferedReader): Int {
-        return try {
+    suspend fun importPreview(context: Context, preview: BillCsvPreview): ImportReport = withContext(Dispatchers.IO) {
+        try {
             val db = AppDatabase.getInstance(context)
-            val categories = db.categoryDao().getAllOnce()
-            val categoryMap = categories.associateBy { "${it.type}:${it.name}" }
-
-            val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA)
-            val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.CHINA)
-
-            var count = 0
-            var headerSkipped = false
-
-            reader.lineSequence().forEach { raw ->
-                val line = raw.removePrefix("\uFEFF").trim()
-                if (line.isBlank()) return@forEach
-                if (!headerSkipped) {
-                    headerSkipped = true
-                    if (line.contains("日期") || line.contains("金额")) return@forEach
-                }
-                try {
-                    val fields = parseCsvLine(line)
-                    if (fields.size < 7) return@forEach
-
-                    val dateStr = fields[0]
-                    val timeStr = fields[1]
-                    val type = fields[2]
-                    val amountStr = fields[3]
-                    val categoryName = fields[4]
-                    val merchant = fields[5]
-                    val method = fields[6]
-                    val note = if (fields.size > 7) fields[7] else ""
-                    val source = if (fields.size > 8) fields[8] else "手动"
-
-                    val currency = fields.getOrNull(10)?.ifBlank { "CNY" } ?: "CNY"
-                    if (LedgerCurrency.entries.none { it.name == currency }) return@forEach
-                    val amount = amountStr.toDoubleOrNull() ?: return@forEach
-                    if (amount <= 0) return@forEach
-                    val typeEn = if (type == "收入") "income" else "expense"
-
-                    val dateTime = try {
-                        val date = dateFormat.parse(dateStr)
-                        val time = timeFormat.parse(timeStr)
-                        if (date != null && time != null) {
-                            val cal = Calendar.getInstance()
-                            cal.time = date
-                            val timeCal = Calendar.getInstance()
-                            timeCal.time = time
-                            cal.set(Calendar.HOUR_OF_DAY, timeCal.get(Calendar.HOUR_OF_DAY))
-                            cal.set(Calendar.MINUTE, timeCal.get(Calendar.MINUTE))
-                            cal.set(Calendar.SECOND, timeCal.get(Calendar.SECOND))
-                            cal.set(Calendar.MILLISECOND, 0)
-                            cal.timeInMillis
-                        } else {
-                            System.currentTimeMillis()
+            db.withTransaction {
+                val dao = db.transactionDao()
+                val categories = db.categoryDao().getAllOnce()
+                val usedExistingIds = mutableSetOf<Long>()
+                var added = 0
+                var duplicates = 0
+                var invalid = preview.invalid
+                val issues = preview.issues.toMutableList()
+                for (entry in preview.entries) {
+                    val keyed = dao.getByNotificationKey(entry.key)
+                    if (keyed != null) {
+                        if (keyed.currency == entry.currency && keyed.type == entry.type &&
+                            CurrencyUtil.toCents(keyed.amount) == CurrencyUtil.toCents(entry.amount)) duplicates++
+                        else {
+                            invalid++
+                            if (issues.size < 5) issues += "第 ${entry.record} 条记录：交易标识与已有金额或币种冲突，请人工核对"
                         }
-                    } catch (_: Exception) {
-                        System.currentTimeMillis()
+                        continue
                     }
-
-                    val merchantVal = merchant.ifBlank { null }
-                    val near = db.transactionDao().getByTimeRangeOnce(dateTime - 1000, dateTime + 1000, currency)
-                    val amountCents = CurrencyUtil.toCents(amount)
-                    val already = near.any { existing ->
-                        CurrencyUtil.toCents(existing.amount) == amountCents &&
-                            existing.type == typeEn &&
-                            (existing.merchant ?: "") == (merchantVal ?: "")
+                    // Date-only bank exports cannot reliably match time-stamped notifications.
+                    // CSV rows have their own occurrence-aware IDs; don't collapse two real identical rows.
+                    val existing = if (entry.dateOnly) null else
+                        dao.getByTimeRangeOnce(entry.time - 1000, entry.time + 1000, entry.currency)
+                            .firstOrNull { it.id !in usedExistingIds && matchesExisting(entry, it) }
+                    if (existing != null) {
+                        usedExistingIds += existing.id
+                        duplicates++
+                        continue
                     }
-                    if (already) return@forEach
-
-                    val categoryId = categoryMap["$typeEn:$categoryName"]?.id
-                        ?: categoryMap["$typeEn:其他"]?.id
-
-                    val transaction = Transaction(
-                        amount = amount,
-                        currency = currency,
-                        type = typeEn,
-                        categoryId = categoryId,
-                        merchant = merchantVal,
-                        paymentMethod = method.ifBlank { null },
-                        note = note.ifBlank { null },
-                        source = if (source == "自动") "auto" else "manual",
-                        notificationKey = null,
-                        transactionTime = dateTime,
-                        excludeFromMonthlyStatistics = typeEn == "expense" && fields.getOrNull(9) == "是"
-                    )
-
-                    db.transactionDao().insert(transaction)
-                    count++
-                } catch (_: Exception) {
+                    val categoryName = categoryAliases[entry.category] ?: entry.category
+                    val category = categories.find { it.type == entry.type && it.name == categoryName }?.id
+                        ?: SmartCategorizer.categorize(entry.merchant, entry.paymentMethod, entry.note, categories, entry.type)
+                    dao.insert(Transaction(
+                        amount = entry.amount, type = entry.type, currency = entry.currency,
+                        categoryId = category, merchant = entry.merchant, paymentMethod = entry.paymentMethod,
+                        note = entry.note, source = entry.source, notificationKey = entry.key,
+                        transactionTime = entry.time, excludeFromMonthlyStatistics = entry.excludeMonthly
+                    ))
+                    added++
                 }
+                ImportReport(preview.format, added, duplicates, preview.skipped, invalid, issues)
             }
-
-            count
-        } catch (e: Exception) {
-            e.printStackTrace()
-            -1
-        }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { ImportReport(error = e.message ?: "导入失败，本批次未保存") }
     }
 
-    private fun parseCsvLine(line: String): List<String> {
-        val fields = mutableListOf<String>()
-        val current = StringBuilder()
-        var inQuotes = false
+    internal fun matchesExisting(entry: BillCsvEntry, existing: Transaction): Boolean =
+        !entry.dateOnly && kotlin.math.abs(existing.transactionTime - entry.time) <= 1000 &&
+            !existing.notificationKey.orEmpty().startsWith("csv:") &&
+            existing.currency == entry.currency && existing.type == entry.type &&
+            CurrencyUtil.toCents(existing.amount) == CurrencyUtil.toCents(entry.amount) &&
+            (existing.merchant ?: "") == (entry.merchant ?: "")
 
-        for (ch in line) {
-            when {
-                ch == '"' -> inQuotes = !inQuotes
-                ch == ',' && !inQuotes -> {
-                    fields.add(current.toString().trim())
-                    current.clear()
-                }
-                else -> current.append(ch)
-            }
-        }
-        fields.add(current.toString().trim())
-        return fields
+    suspend fun restoreDetailed(context: Context, entry: BackupStorage.Entry): ImportReport = withContext(Dispatchers.IO) {
+        try {
+            val input = entry.contentUri?.let { context.contentResolver.openInputStream(it) }
+                ?: entry.file?.inputStream() ?: error("无法打开备份文件")
+            val preview = input.use { BillCsvParser.parse(readText(it), BillCsvFormat.BSOUL, "CNY") }
+            importPreview(context, preview)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { ImportReport(error = e.message ?: "备份文件无效") }
     }
+
+    suspend fun restore(context: Context, fileName: String): Int {
+        val entry = withContext(Dispatchers.IO) { BackupStorage.listBackups(context).firstOrNull { it.fileName == fileName } }
+            ?: return -1
+        return restoreFromEntry(context, entry)
+    }
+
+    suspend fun restoreFromEntry(context: Context, entry: BackupStorage.Entry): Int {
+        val report = restoreDetailed(context, entry)
+        return if (report.error == null) report.added else -1
+    }
+
+    private val categoryAliases = mapOf(
+        "\u9910\u996e\u7f8e\u98df" to "\u9910\u996e", "\u4ea4\u901a\u51fa\u884c" to "\u4ea4\u901a",
+        "\u670d\u9970\u88c5\u626e" to "\u8d2d\u7269", "\u6570\u7801\u7535\u5668" to "\u8d2d\u7269",
+        "\u65e5\u7528\u767e\u8d27" to "\u65e5\u7528", "\u6587\u5316\u4f11\u95f2" to "\u5a31\u4e50",
+        "\u533b\u7597\u5065\u5eb7" to "\u533b\u7597", "\u6559\u80b2\u57f9\u8bad" to "\u6559\u80b2"
+    )
 }

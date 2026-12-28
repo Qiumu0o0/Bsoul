@@ -28,6 +28,13 @@ import com.smartledger.ui.components.SmartLedgerDialog
 import com.smartledger.ui.theme.SmartLedgerColors
 import com.smartledger.util.CsvExporter
 import com.smartledger.util.CsvImporter
+import com.smartledger.util.BillCsvFormat
+import com.smartledger.util.BillCsvPreview
+import com.smartledger.util.LedgerCurrency
+import com.smartledger.ui.components.CurrencyPicker
+import com.smartledger.ui.theme.LocalLedgerCurrency
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -54,8 +61,11 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
     private val _isRestoring = MutableStateFlow(false)
     val isRestoring: StateFlow<Boolean> = _isRestoring
 
-    private val _restoreResult = MutableStateFlow<Pair<Boolean, Int>?>(null)
-    val restoreResult: StateFlow<Pair<Boolean, Int>?> = _restoreResult
+    private val _restoreResult = MutableStateFlow<CsvImporter.ImportReport?>(null)
+    val restoreResult: StateFlow<CsvImporter.ImportReport?> = _restoreResult
+
+    private val _preview = MutableStateFlow<BillCsvPreview?>(null)
+    val preview: StateFlow<BillCsvPreview?> = _preview
 
     init {
         loadBackupHistory()
@@ -97,19 +107,37 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
     fun restore(context: Context, info: BackupInfo) {
         viewModelScope.launch {
             _isRestoring.value = true
-            val count = CsvImporter.restoreFromEntry(context, info.entry)
-            _isRestoring.value = false
-            _restoreResult.value = (count > 0) to count
+            try { _restoreResult.value = CsvImporter.restoreDetailed(context, info.entry) }
+            finally { _isRestoring.value = false }
         }
     }
 
-    fun restoreFromUri(context: Context, uri: android.net.Uri) {
+    fun previewFromUri(context: Context, uri: android.net.Uri, format: BillCsvFormat, currency: String) {
         viewModelScope.launch {
             _isRestoring.value = true
-            val count = CsvImporter.restoreFromUri(context, uri)
-            _isRestoring.value = false
-            _restoreResult.value = (count > 0) to count
-            if (count > 0) loadBackupHistory()
+            try {
+                CsvImporter.previewFromUri(context, uri, format, currency)
+                    .onSuccess { data ->
+                        if (data.entries.isEmpty()) _restoreResult.value = CsvImporter.ImportReport(
+                            format = data.format, skipped = data.skipped, invalid = data.invalid, issues = data.issues
+                        ) else _preview.value = data
+                    }
+                    .onFailure { _restoreResult.value = CsvImporter.ImportReport(error = it.message ?: "无法读取账单文件") }
+            } finally { _isRestoring.value = false }
+        }
+    }
+
+    fun dismissPreview() { _preview.value = null }
+
+    fun importPrepared(context: Context, data: BillCsvPreview) {
+        if (_isRestoring.value) return
+        _preview.value = null
+        viewModelScope.launch {
+            _isRestoring.value = true
+            try {
+                _restoreResult.value = CsvImporter.importPreview(context, data)
+                loadBackupHistory()
+            } finally { _isRestoring.value = false }
         }
     }
 
@@ -145,6 +173,11 @@ fun BackupScreen(
     val isBackingUp by viewModel.isBackingUp.collectAsState()
     val isRestoring by viewModel.isRestoring.collectAsState()
     val restoreResult by viewModel.restoreResult.collectAsState()
+    val preview by viewModel.preview.collectAsState()
+    val selectedCurrency = LocalLedgerCurrency.current
+    var importCurrency by remember(selectedCurrency) { mutableStateOf(selectedCurrency) }
+    var importFormat by remember { mutableStateOf(BillCsvFormat.AUTO) }
+    var formatMenu by remember { mutableStateOf(false) }
 
     val lastBackup = backupHistory.firstOrNull()
 
@@ -164,7 +197,7 @@ fun BackupScreen(
                 )
             } catch (_: Exception) {
             }
-            viewModel.restoreFromUri(context, uri)
+            viewModel.previewFromUri(context, uri, importFormat, importCurrency.name)
         }
     }
 
@@ -230,7 +263,7 @@ fun BackupScreen(
                             .height(48.dp),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = SmartLedgerColors.accent),
-                        enabled = !isBackingUp
+                        enabled = !isBackingUp && !isRestoring
                     ) {
                         if (isBackingUp) {
                             CircularProgressIndicator(
@@ -255,7 +288,7 @@ fun BackupScreen(
                             .weight(1f)
                             .height(48.dp),
                         shape = RoundedCornerShape(12.dp),
-                        enabled = !isRestoring
+                        enabled = !isRestoring && !isBackingUp
                     ) {
                         if (isRestoring) {
                             CircularProgressIndicator(
@@ -266,6 +299,38 @@ fun BackupScreen(
                         } else {
                             Text(if (backupHistory.isEmpty()) "选择文件" else "恢复备份")
                         }
+                    }
+                }
+            }
+
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                    colors = CardDefaults.cardColors(containerColor = SmartLedgerColors.surface)
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("\u5bfc\u5165\u5e73\u53f0 CSV \u8d26\u5355", style = MaterialTheme.typography.titleMedium)
+                        Box {
+                            OutlinedButton(onClick = { formatMenu = true }, enabled = !isRestoring) {
+                                Text(importFormat.label + " \u25be")
+                            }
+                            DropdownMenu(expanded = formatMenu, onDismissRequest = { formatMenu = false }) {
+                                BillCsvFormat.entries.forEach { option ->
+                                    DropdownMenuItem(text = { Text(option.label) }, onClick = {
+                                        importFormat = option
+                                        if (option == BillCsvFormat.COMMBANK) importCurrency = LedgerCurrency.AUD
+                                        formatMenu = false
+                                    })
+                                }
+                            }
+                        }
+                        Text("\u94f6\u884c\u6587\u4ef6\u9ed8\u8ba4\u5e01\u79cd\uff08\u6709\u5e01\u79cd\u5217\u65f6\u4f18\u5148\u8bfb\u53d6\u6587\u4ef6\uff09", style = MaterialTheme.typography.bodySmall, color = SmartLedgerColors.fgSecondary)
+                        CurrencyPicker(importCurrency, { importCurrency = it }, enabled = !isRestoring)
+                        Text("\u652f\u6301\u5fae\u4fe1\u3001\u652f\u4ed8\u5b9d\u3001Bsoul \u53ca\u517c\u5bb9\u5217\u683c\u5f0f\u7684\u94f6\u884c CSV\u3002\u94f6\u884c\u6709\u7b26\u53f7\u91d1\u989d\u6309\u8d1f\u6570\u652f\u51fa\u3001\u6b63\u6570\u6536\u5165\u5904\u7406\uff1b\u5bfc\u5165\u524d\u5148\u9884\u89c8\u3002",
+                            style = MaterialTheme.typography.bodySmall, color = SmartLedgerColors.fgSecondary)
+                        Button(enabled = !isRestoring && !isBackingUp, onClick = {
+                            openDocumentLauncher.launch(arrayOf("text/*", "text/csv", "application/csv", "*/*"))
+                        }) { Text(if (isRestoring) "\u5904\u7406\u4e2d\u2026" else "\u9009\u62e9 CSV \u6587\u4ef6") }
                     }
                 }
             }
@@ -352,13 +417,43 @@ fun BackupScreen(
     }
 
     // ═══ 恢复结果弹窗 ═══
-    restoreResult?.let { (success, count) ->
+    preview?.let { data ->
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissPreview() },
+            title = { Text("\u5bfc\u5165\u9884\u89c8 \u00b7 ${data.format}") },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("\u53ef\u5bfc\u5165 ${data.entries.size} \u6761\uff0c\u8df3\u8fc7 ${data.skipped} \u6761\uff0c\u5f02\u5e38 ${data.invalid} \u6761")
+                    data.entries.groupBy { it.currency to it.type }.forEach { (group, entries) ->
+                        val direction = if (group.second == "expense") "\u652f\u51fa" else "\u6536\u5165"
+                        Text("${group.first} $direction ${com.smartledger.util.CurrencyUtil.format(entries.sumOf { it.amount })}")
+                    }
+                    data.entries.take(3).forEach { entry ->
+                        val date = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.CHINA).format(java.util.Date(entry.time))
+                        val direction = if (entry.type == "expense") "\u652f\u51fa" else "\u6536\u5165"
+                        Text("$date \u00b7 $direction ${entry.currency} ${entry.amount}\n${entry.merchant.orEmpty().take(60)}",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (data.format != BillCsvFormat.BSOUL.label) Text("\u94f6\u884c\u4e0e\u652f\u4ed8\u5e73\u53f0\u53ef\u80fd\u8bb0\u8f7d\u540c\u4e00\u7b14\u6536\u652f\uff0c\u8bf7\u907f\u514d\u91cd\u53e0\u5bfc\u5165\u3002", style = MaterialTheme.typography.bodySmall)
+                    if (data.entries.any { it.dateOnly }) Text("\u90e8\u5206\u94f6\u884c\u8bb0\u5f55\u53ea\u6709\u65e5\u671f\uff0c\u4e0d\u4f1a\u4e0e\u5b9e\u65f6\u901a\u77e5\u81ea\u52a8\u5408\u5e76\u3002", style = MaterialTheme.typography.bodySmall)
+                    data.issues.forEach { Text(it, color = SmartLedgerColors.expense, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { viewModel.importPrepared(context, data) }) { Text("\u786e\u8ba4\u5bfc\u5165") } },
+            dismissButton = { TextButton(onClick = { viewModel.dismissPreview() }) { Text("\u53d6\u6d88") } }
+        )
+    }
+
+    restoreResult?.let { report ->
+        val success = report.error == null
         SmartLedgerDialog(
             onDismissRequest = { viewModel.clearRestoreResult() },
             iconTint = if (success) SmartLedgerColors.income else SmartLedgerColors.expense,
-            title = if (success) "恢复成功" else "恢复失败",
-            text = if (success) "成功恢复 $count 条记录" else "备份文件格式错误或为空",
-            confirmText = "确定",
+            title = if (success) "\u5904\u7406\u5b8c\u6210" else "\u5bfc\u5165\u5931\u8d25",
+            text = report.error ?: "${report.format}\n\u65b0\u589e ${report.added} \u6761\uff0c\u91cd\u590d ${report.duplicates} \u6761\uff0c\u8df3\u8fc7 ${report.skipped} \u6761\uff0c\u5f02\u5e38 ${report.invalid} \u6761" +
+                if (report.issues.isEmpty()) "" else "\n" + report.issues.joinToString("\n"),
+            confirmText = "\u786e\u5b9a",
             onConfirm = { viewModel.clearRestoreResult() }
         )
     }
