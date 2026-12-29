@@ -2,6 +2,7 @@ package com.smartledger.util
 
 import android.app.Application
 import android.net.Uri
+import androidx.room.Room
 import com.smartledger.data.db.AppDatabase
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -14,6 +15,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -25,8 +27,18 @@ import java.io.File
 @Config(sdk = [28], application = Application::class)
 class PdfBillImporterTest {
     private val context get() = RuntimeEnvironment.getApplication()
+    private lateinit var database: AppDatabase
 
-    @Before fun resources() { PDFBoxResourceLoader.init(context) }
+    @Before fun resources() {
+        PDFBoxResourceLoader.init(context)
+        database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        AppDatabase::class.java.getDeclaredField("INSTANCE").apply { isAccessible = true }.set(null, database)
+    }
+
+    @After fun closeDatabase() {
+        database.close()
+        AppDatabase::class.java.getDeclaredField("INSTANCE").apply { isAccessible = true }.set(null, null)
+    }
 
     private fun pdf(password: String? = null, blank: Boolean = false, allowExtraction: Boolean = true): File {
         val output = File(context.cacheDir, "synthetic-bank.pdf")
@@ -92,5 +104,40 @@ class PdfBillImporterTest {
         val result = PdfBillImporter.previewFromUri(context, uri, "AUD", null, "synthetic-user")
         assertTrue(result.isFailure)
         assertTrue(result.exceptionOrNull()!!.message!!.contains("不允许提取文字"))
+    }
+
+    @Test fun unifiedImporterRecognizesPdfWithCsvFilename() = runBlocking {
+        val mislabeled = pdf().copyTo(File(context.cacheDir, "statement.csv"), overwrite = true)
+        val result = BillFileImporter.previewFromUri(context, Uri.fromFile(mislabeled), "AUD").getOrThrow()
+        assertEquals("PDF 银行账单", result.format)
+        assertEquals(2, result.entries.size)
+        assertFalse(context.getDatabasePath("smart_ledger.db").exists())
+    }
+
+    @Test fun unifiedImporterRecognizesCsvWithPdfFilenameAndIgnoresPdfOptions() = runBlocking {
+        val file = File(context.cacheDir, "statement.pdf")
+        file.writeText("Date,Amount,Description\n28/12/2026,-20,TEST", Charsets.UTF_8)
+        val result = BillFileImporter.previewFromUri(context, Uri.fromFile(file), "AUD", "bad year", "unused").getOrThrow()
+        assertEquals(BillCsvFormat.BANK.label, result.format)
+        assertEquals(20.0, result.entries.single().amount, 0.001)
+    }
+
+    @Test fun automaticHeaderlessImportsRecognizePreviouslyManualCommBankImports() = runBlocking {
+        val text = "28/12/2026,-20,TEST,100"
+        val manual = BillCsvParser.parse(text, BillCsvFormat.COMMBANK, "AUD")
+        assertEquals(1, CsvImporter.importPreview(context, manual).added)
+        val auto = BillFileImporter.parseCsv(text.toByteArray(), "AUD")
+        val report = CsvImporter.importPreview(context, auto)
+        assertNull(report.error)
+        assertEquals(0, report.added)
+        assertEquals(1, report.duplicates)
+        assertEquals(1, AppDatabase.getInstance(context).transactionDao().getCount())
+    }
+
+    @Test fun unifiedImporterPassesPdfPasswordAndValidatesPdfYear() = runBlocking {
+        val uri = Uri.fromFile(pdf(password = "synthetic-user"))
+        assertTrue(BillFileImporter.previewFromUri(context, uri, "AUD", "bad year").isFailure)
+        assertTrue(BillFileImporter.previewFromUri(context, uri, "AUD", password = "wrong").isFailure)
+        assertEquals(2, BillFileImporter.previewFromUri(context, uri, "AUD", password = "synthetic-user").getOrThrow().entries.size)
     }
 }

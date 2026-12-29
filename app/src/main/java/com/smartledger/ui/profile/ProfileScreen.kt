@@ -145,7 +145,7 @@ fun ProfileScreen(
                 )
                 MenuItem(
                     icon = Icons.Outlined.SaveAlt,
-                    label = "数据备份",
+                    label = "账单导入与备份",
                     onClick = onNavigateToBackup
                 )
                 HorizontalDivider(

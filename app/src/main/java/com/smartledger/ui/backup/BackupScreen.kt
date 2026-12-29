@@ -30,8 +30,7 @@ import com.smartledger.util.CsvExporter
 import com.smartledger.util.CsvImporter
 import com.smartledger.util.BillCsvFormat
 import com.smartledger.util.BillCsvPreview
-import com.smartledger.util.PdfBillImporter
-import com.smartledger.util.LedgerCurrency
+import com.smartledger.util.BillFileImporter
 import com.smartledger.ui.components.CurrencyPicker
 import com.smartledger.ui.theme.LocalLedgerCurrency
 import androidx.compose.foundation.rememberScrollState
@@ -108,22 +107,22 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun restore(context: Context, info: BackupInfo) {
-        viewModelScope.launch {
-            _isRestoring.value = true
-            try { _restoreResult.value = CsvImporter.restoreDetailed(context, info.entry) }
-            finally { _isRestoring.value = false }
-        }
-    }
+    private val _selectedFile = MutableStateFlow<android.net.Uri?>(null)
+    val selectedFile: StateFlow<android.net.Uri?> = _selectedFile
 
-    fun previewFromUri(context: Context, uri: android.net.Uri, format: BillCsvFormat, currency: String) {
+    fun previewBill(context: Context, uri: android.net.Uri, currency: String, year: String, password: String) {
+        if (_isRestoring.value || _isBackingUp.value) return
+        _selectedFile.value = uri
+        _preview.value = null
+        _restoreResult.value = null
+        _isRestoring.value = true
         viewModelScope.launch {
-            _isRestoring.value = true
             try {
-                CsvImporter.previewFromUri(context, uri, format, currency)
+                BillFileImporter.previewFromUri(context, uri, currency, year, password)
                     .onSuccess { data ->
                         if (data.entries.isEmpty()) _restoreResult.value = CsvImporter.ImportReport(
-                            format = data.format, skipped = data.skipped, invalid = data.invalid, issues = data.issues
+                            format = data.format, skipped = data.skipped, invalid = data.invalid,
+                            issues = (data.issues + data.warnings).take(5)
                         ) else _preview.value = data
                     }
                     .onFailure { _restoreResult.value = CsvImporter.ImportReport(error = it.message ?: "无法读取账单文件") }
@@ -133,28 +132,6 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
 
     fun dismissPreview() { _preview.value = null }
 
-    fun previewPdf(context: Context, uri: android.net.Uri, currency: String, yearText: String, password: String) {
-        if (_isRestoring.value) return
-        val year = yearText.trim().takeIf { it.isNotEmpty() }
-        if (year != null && (!year.matches(Regex("\\d{4}")) || year.toInt() !in 1900..2200)) {
-            _restoreResult.value = CsvImporter.ImportReport(error = "年份应为 1900 至 2200 的四位数字")
-            return
-        }
-        viewModelScope.launch {
-            _isRestoring.value = true
-            try {
-                PdfBillImporter.previewFromUri(context, uri, currency, year?.toInt(), password)
-                    .onSuccess { data ->
-                        if (data.entries.isEmpty()) _restoreResult.value = CsvImporter.ImportReport(
-                            format = data.format, skipped = data.skipped, invalid = data.invalid,
-                            issues = (data.issues + data.warnings).take(5)
-                        ) else _preview.value = data
-                    }
-                    .onFailure { _restoreResult.value = CsvImporter.ImportReport(error = it.message ?: "无法读取 PDF 账单") }
-            } finally { _isRestoring.value = false }
-        }
-    }
-
     fun importPrepared(context: Context, data: BillCsvPreview) {
         if (_isRestoring.value) return
         _preview.value = null
@@ -162,6 +139,7 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
             _isRestoring.value = true
             try {
                 _restoreResult.value = CsvImporter.importPreview(context, data)
+                _selectedFile.value = null
                 loadBackupHistory()
             } finally { _isRestoring.value = false }
         }
@@ -202,15 +180,13 @@ fun BackupScreen(
     val preview by viewModel.preview.collectAsState()
     val selectedCurrency = LocalLedgerCurrency.current
     var importCurrency by remember(selectedCurrency) { mutableStateOf(selectedCurrency) }
-    var importFormat by remember { mutableStateOf(BillCsvFormat.AUTO) }
-    var formatMenu by remember { mutableStateOf(false) }
+    val selectedFile by viewModel.selectedFile.collectAsState()
+    var showImportOptions by remember { mutableStateOf(false) }
     var pdfYear by remember { mutableStateOf("") }
     var pdfPassword by remember { mutableStateOf("") }
 
     val lastBackup = backupHistory.firstOrNull()
 
-    // 恢复确认弹窗
-    var showRestoreConfirm by remember { mutableStateOf<BackupInfo?>(null) }
     // 删除确认弹窗
     var showDeleteConfirm by remember { mutableStateOf<BackupInfo?>(null) }
 
@@ -225,15 +201,7 @@ fun BackupScreen(
                 )
             } catch (_: Exception) {
             }
-            viewModel.previewFromUri(context, uri, importFormat, importCurrency.name)
-        }
-    }
-
-    val openPdfLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            viewModel.previewPdf(context, uri, importCurrency.name, pdfYear, pdfPassword)
+            viewModel.previewBill(context, uri, importCurrency.name, pdfYear, pdfPassword)
             pdfPassword = ""
         }
     }
@@ -255,7 +223,7 @@ fun BackupScreen(
                         Icon(Icons.Outlined.ArrowBack, contentDescription = "返回", tint = SmartLedgerColors.fg)
                     }
                     Text(
-                        text = "数据备份",
+                        text = "账单导入与备份",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = SmartLedgerColors.fg
@@ -285,138 +253,69 @@ fun BackupScreen(
 
             item { Spacer(modifier = Modifier.height(20.dp)) }
 
-            // ═══ 操作按钮 ═══
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Button(
-                        onClick = { viewModel.backup(context) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = SmartLedgerColors.accent),
-                        enabled = !isBackingUp && !isRestoring
-                    ) {
-                        if (isBackingUp) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                color = Color.White,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Text("立即备份")
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            val first = backupHistory.firstOrNull()
-                            if (first != null) {
-                                showRestoreConfirm = first
-                            } else {
-                                openDocumentLauncher.launch(arrayOf("text/*", "text/csv", "*/*"))
-                            }
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        enabled = !isRestoring && !isBackingUp
-                    ) {
-                        if (isRestoring) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                color = SmartLedgerColors.accent,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Text(if (backupHistory.isEmpty()) "选择文件" else "恢复备份")
-                        }
-                    }
-                }
+                Button(
+                    onClick = { viewModel.backup(context) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(48.dp),
+                    enabled = !isBackingUp && !isRestoring
+                ) { Text(if (isBackingUp) "备份中…" else "立即备份") }
             }
 
             item {
                 Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
                     colors = CardDefaults.cardColors(containerColor = SmartLedgerColors.surface)
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("\u5bfc\u5165\u5e73\u53f0 CSV \u8d26\u5355", style = MaterialTheme.typography.titleMedium)
-                        Box {
-                            OutlinedButton(onClick = { formatMenu = true }, enabled = !isRestoring) {
-                                Text(importFormat.label + " \u25be")
-                            }
-                            DropdownMenu(expanded = formatMenu, onDismissRequest = { formatMenu = false }) {
-                                BillCsvFormat.entries.forEach { option ->
-                                    DropdownMenuItem(text = { Text(option.label) }, onClick = {
-                                        importFormat = option
-                                        if (option == BillCsvFormat.COMMBANK) importCurrency = LedgerCurrency.AUD
-                                        formatMenu = false
-                                    })
-                                }
-                            }
+                        Text("导入账单", style = MaterialTheme.typography.titleMedium)
+                        Text("选择文件后自动识别 CSV 或 PDF，以及微信、支付宝、银行和 Bsoul 备份格式。预览确认后入账，并按币种计入统计。",
+                            style = MaterialTheme.typography.bodySmall, color = SmartLedgerColors.fgSecondary)
+                        Text("文件未注明币种时使用", style = MaterialTheme.typography.bodySmall)
+                        CurrencyPicker(importCurrency, { importCurrency = it }, enabled = !isRestoring)
+                        Text("微信、支付宝和旧版 Bsoul 备份默认人民币；银行账单请核对币种。",
+                            style = MaterialTheme.typography.bodySmall, color = SmartLedgerColors.fgSecondary)
+                        TextButton(onClick = { showImportOptions = !showImportOptions }, enabled = !isRestoring) {
+                            Text(if (showImportOptions) "收起更多选项" else "更多选项（PDF 密码、年份）")
                         }
-                        Text("\u94f6\u884c\u6587\u4ef6\u9ed8\u8ba4\u5e01\u79cd\uff08\u6709\u5e01\u79cd\u5217\u65f6\u4f18\u5148\u8bfb\u53d6\u6587\u4ef6\uff09", style = MaterialTheme.typography.bodySmall, color = SmartLedgerColors.fgSecondary)
-                        CurrencyPicker(importCurrency, { importCurrency = it }, enabled = !isRestoring)
-                        Text("\u652f\u6301\u5fae\u4fe1\u3001\u652f\u4ed8\u5b9d\u3001Bsoul \u53ca\u517c\u5bb9\u5217\u683c\u5f0f\u7684\u94f6\u884c CSV\u3002\u94f6\u884c\u6709\u7b26\u53f7\u91d1\u989d\u6309\u8d1f\u6570\u652f\u51fa\u3001\u6b63\u6570\u6536\u5165\u5904\u7406\uff1b\u5bfc\u5165\u524d\u5148\u9884\u89c8\u3002",
-                            style = MaterialTheme.typography.bodySmall, color = SmartLedgerColors.fgSecondary)
+                        if (showImportOptions) {
+                            OutlinedTextField(
+                                value = pdfYear, onValueChange = { pdfYear = it.take(4) },
+                                label = { Text("PDF 省略年份时使用的年份（可选）") },
+                                supportingText = { Text("如日期为 28 Dec，请填 2026；仅适用于不跨年的 PDF。CSV 会忽略此设置。") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true, enabled = !isRestoring, modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = pdfPassword, onValueChange = { pdfPassword = it },
+                                label = { Text("PDF 文件密码（可选）") },
+                                supportingText = { Text("仅用于打开本次文件，不保存密码。") },
+                                visualTransformation = PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                singleLine = true, enabled = !isRestoring, modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                         Button(enabled = !isRestoring && !isBackingUp, onClick = {
-                            openDocumentLauncher.launch(arrayOf("text/*", "text/csv", "application/csv", "*/*"))
-                        }) { Text(if (isRestoring) "\u5904\u7406\u4e2d\u2026" else "\u9009\u62e9 CSV \u6587\u4ef6") }
+                            openDocumentLauncher.launch(arrayOf("*/*"))
+                        }) { Text(if (isRestoring) "自动识别中…" else "选择账单文件") }
+                        if (selectedFile != null) {
+                            TextButton(enabled = !isRestoring && !isBackingUp, onClick = {
+                                selectedFile?.let { viewModel.previewBill(context, it, importCurrency.name, pdfYear, pdfPassword) }
+                                pdfPassword = ""
+                            }) { Text("按当前选项重新识别上次文件") }
+                        }
+                        Text("支持文字版 PDF；扫描件、Excel 和压缩包暂不支持。",
+                            style = MaterialTheme.typography.bodySmall, color = SmartLedgerColors.fgSecondary)
                     }
                 }
             }
-
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-                    colors = CardDefaults.cardColors(containerColor = SmartLedgerColors.surface)
-                ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("导入 PDF 银行账单", style = MaterialTheme.typography.titleMedium)
-                        Text("支持可复制文字、含日期/摘要/金额或借贷列的表格。扫描件暂不支持。解析在本机完成，确认预览后才入账。",
-                            style = MaterialTheme.typography.bodySmall, color = SmartLedgerColors.fgSecondary)
-                        Text("默认币种（文件有币种列时优先读取文件）", style = MaterialTheme.typography.bodySmall)
-                        CurrencyPicker(importCurrency, { importCurrency = it }, enabled = !isRestoring)
-                        OutlinedTextField(
-                            value = pdfYear, onValueChange = { pdfYear = it.take(4) },
-                            label = { Text("省略年份时使用的年份（可选）") },
-                            supportingText = { Text("如日期为 28 Dec，请填 2026；仅适用于不跨年的账单。") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true, enabled = !isRestoring, modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                            value = pdfPassword, onValueChange = { pdfPassword = it },
-                            label = { Text("PDF 文件密码（可选）") },
-                            supportingText = { Text("仅用于打开本次文件，不保存密码。") },
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                            singleLine = true, enabled = !isRestoring, modifier = Modifier.fillMaxWidth()
-                        )
-                        Button(enabled = !isRestoring && !isBackingUp, onClick = {
-                            openPdfLauncher.launch(arrayOf("application/pdf"))
-                        }) { Text(if (isRestoring) "处理中…" else "选择 PDF 文件") }
-                    }
-                }
-            }
-
-            item { Spacer(modifier = Modifier.height(12.dp)) }
 
             item {
                 Text(
-                    text = "备份保存在手机「下载/SmartLedger」目录，卸载重装后仍可在此恢复；也可点「选择文件」导入 CSV。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SmartLedgerColors.fgSecondary,
-                    modifier = Modifier.padding(horizontal = 24.dp)
+                    text = "备份保存在手机「下载/SmartLedger」目录；历史备份也会通过同一流程识别、预览后恢复。",
+                    style = MaterialTheme.typography.bodySmall, color = SmartLedgerColors.fgSecondary,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
                 )
             }
-
-            item { Spacer(modifier = Modifier.height(24.dp)) }
 
             // ═══ 备份历史标题 ═══
             item {
@@ -461,29 +360,17 @@ fun BackupScreen(
                 items(backupHistory) { backup ->
                     BackupHistoryItem(
                         backup = backup,
-                        onRestore = { showRestoreConfirm = backup },
+                        onRestore = {
+                            val uri = backup.entry.contentUri ?: backup.entry.file?.let { android.net.Uri.fromFile(it) }
+                            if (uri != null) viewModel.previewBill(context, uri, importCurrency.name, pdfYear, pdfPassword)
+                            pdfPassword = ""
+                        },
+                        enabled = !isRestoring && !isBackingUp,
                         onDelete = { showDeleteConfirm = backup }
                     )
                 }
             }
         }
-    }
-
-    // ═══ 恢复确认弹窗 ═══
-    showRestoreConfirm?.let { backup ->
-        SmartLedgerDialog(
-            onDismissRequest = { showRestoreConfirm = null },
-            icon = Icons.Outlined.Info,
-            iconTint = SmartLedgerColors.accent,
-            title = "恢复备份",
-            text = "将从「${backup.fileName}」恢复 ${backup.recordCount} 条记录。\n\n已有数据不会被覆盖，恢复的记录将追加到现有数据中。",
-            confirmText = "开始恢复",
-            onConfirm = {
-                showRestoreConfirm = null
-                viewModel.restore(context, backup)
-            },
-            dismissText = "取消"
-        )
     }
 
     // ═══ 恢复结果弹窗 ═══
@@ -572,7 +459,8 @@ private fun StatusRow(label: String, value: String, valueColor: Color) {
 private fun BackupHistoryItem(
     backup: BackupInfo,
     onRestore: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    enabled: Boolean = true
 ) {
     Row(
         modifier = Modifier
@@ -601,14 +489,14 @@ private fun BackupHistoryItem(
             )
         }
 
-        TextButton(onClick = onRestore) {
+        TextButton(onClick = onRestore, enabled = enabled) {
             Text(
                 text = "恢复",
                 style = MaterialTheme.typography.bodyMedium,
                 color = SmartLedgerColors.accent
             )
         }
-        TextButton(onClick = onDelete) {
+        TextButton(onClick = onDelete, enabled = enabled) {
             Text(
                 text = "删除",
                 style = MaterialTheme.typography.bodyMedium,

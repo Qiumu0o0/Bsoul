@@ -29,7 +29,15 @@ object PdfBillImporter {
                         bytes.write(buffer, 0, n)
                     }
                 }
-                val data = bytes.toByteArray()
+                previewBytes(context, bytes.toByteArray(), currency, year, password)
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { Result.failure(e) }
+        }
+
+    suspend fun previewBytes(context: Context, data: ByteArray, currency: String, year: Int?, password: String): Result<BillCsvPreview> =
+        withContext(Dispatchers.IO) {
+            try {
+                require(data.size <= BillCsvParser.MAX_BYTES) { "PDF 文件不能超过 20 MB，请拆分后导入" }
                 require(data.take(5).toByteArray().contentEquals("%PDF-".toByteArray())) { "请选择有效的 PDF 文件" }
                 PDFBoxResourceLoader.init(context.applicationContext)
                 PDDocument.load(data, password).use { document ->

@@ -498,27 +498,14 @@ fun MainApp() {
 
     // ═══ 重装恢复备份弹窗 ═══
     if (showRestoreDialog && backupFileToRestore != null) {
-        val coroutineScope = rememberCoroutineScope()
-        var isRestoring by remember { mutableStateOf(false) }
         SmartLedgerDialog(
             onDismissRequest = { showRestoreDialog = false },
             title = "发现历史备份",
-            text = "检测到您之前有备份数据「${backupFileToRestore}」。\n\n是否恢复这些数据？恢复后您的历史账单将重新出现。",
-            confirmText = if (isRestoring) "恢复中..." else "恢复数据",
+            text = "检测到您之前有备份数据「${backupFileToRestore}」。\n\n前往账单导入页，在历史备份中选择文件，预览确认后恢复并计入统计。",
+            confirmText = "前往导入",
             onConfirm = {
-                if (!isRestoring) {
-                    isRestoring = true
-                    coroutineScope.launch {
-                        val count = com.smartledger.util.CsvImporter.restore(context, backupFileToRestore!!)
-                        isRestoring = false
-                        showRestoreDialog = false
-                        if (count > 0) {
-                            android.widget.Toast.makeText(context, "已恢复 $count 条记录", android.widget.Toast.LENGTH_SHORT).show()
-                            // 触发首页刷新
-                            isFirstLaunch = false
-                        }
-                    }
-                }
+                showRestoreDialog = false
+                navController.navigate("backup")
             },
             dismissText = "暂不恢复",
             onDismiss = { showRestoreDialog = false }

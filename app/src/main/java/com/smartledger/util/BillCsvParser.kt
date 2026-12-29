@@ -19,7 +19,8 @@ data class BillCsvEntry(
     val time: Long, val amount: Double, val type: String, val currency: String,
     val merchant: String?, val paymentMethod: String?, val note: String?,
     val category: String?, val source: String, val key: String,
-    val excludeMonthly: Boolean, val record: Int, val dateOnly: Boolean
+    val excludeMonthly: Boolean, val record: Int, val dateOnly: Boolean,
+    val alternateKeys: List<String> = emptyList()
 )
 
 data class BillCsvPreview(
@@ -142,7 +143,7 @@ object BillCsvParser {
         }
         require(rows != null && columns != null && format != null) {
             if (!parsedText) parseError?.message ?: "CSV 格式无效"
-            else "未识别到支持的明细表头；无表头 CommBank 文件请手动选择对应格式"
+            else "未识别到支持的明细表头；请检查账单格式或无表头银行文件的列顺序"
         }
         val c = columns
         val f = format

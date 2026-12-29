@@ -54,7 +54,7 @@ object CsvImporter {
                 var invalid = preview.invalid
                 val issues = preview.issues.toMutableList()
                 for (entry in preview.entries) {
-                    val keyed = dao.getByNotificationKey(entry.key)
+                    val keyed = (listOf(entry.key) + entry.alternateKeys).firstNotNullOfOrNull { dao.getByNotificationKey(it) }
                     if (keyed != null) {
                         if (keyed.currency == entry.currency && keyed.type == entry.type &&
                             CurrencyUtil.toCents(keyed.amount) == CurrencyUtil.toCents(entry.amount)) duplicates++
