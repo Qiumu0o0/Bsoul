@@ -122,4 +122,79 @@ class BillPdfTableParserTest {
         assertEquals(20.0, result.entries.single().amount, 0.001)
         assertEquals(1, result.skipped)
     }
+
+    private fun anzHeading(start: String = "5 December 2026") = listOf(
+        line(10f, 30f to "ANZ Plus Everyday"), line(25f, 30f to "Transaction List"),
+        line(40f, 30f to "Commencing $start")
+    )
+
+    private fun anzHeader() = line(60f, 30f to "Date", 140f to "Description", 350f to "Credit", 430f to "Debit", 510f to "Balance")
+
+    @Test fun anzCommencingHeadingSuppliesYearAndAudWithCreditBeforeDebit() {
+        val page = anzHeading() + listOf(anzHeader(),
+            line(80f, 30f to "23 Dec", 140f to "SYNTHETIC SHOP", 430f to "\$20.00", 510f to "\$100.00"),
+            line(100f, 30f to "22 Dec", 140f to "SYNTHETIC INCOME", 330f to "\$30.00", 510f to "\$120.00"))
+        val preview = BillPdfTableParser.parse(listOf(page), "CNY")
+        assertEquals(0, preview.invalid)
+        assertEquals(listOf("expense", "income"), preview.entries.map { it.type })
+        assertTrue(preview.entries.all { it.currency == "AUD" })
+        assertTrue(preview.warnings.any { it.contains("2026") && it.contains("Commencing") })
+        val date = java.time.Instant.ofEpochMilli(preview.entries.first().time).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        assertEquals("2026-12-23", date.toString())
+    }
+
+    @Test fun anzHeaderYearIsSharedAcrossRepeatedPageHeaders() {
+        val first = anzHeading() + listOf(anzHeader(), row(80f, date = "23 Dec"))
+        val second = listOf(anzHeader(), row(80f, date = "16 Dec"))
+        val result = BillPdfTableParser.parse(listOf(first, second), "CNY")
+        assertEquals(2, result.entries.size)
+        assertEquals(0, result.invalid)
+    }
+
+    @Test fun anzCannotSilentlyRollShortDatesIntoNextYear() {
+        val page = anzHeading() + listOf(anzHeader(), row(80f, date = "23 Dec"), row(100f, date = "2 Jan"))
+        assertThrows(IllegalStateException::class.java) { BillPdfTableParser.parse(listOf(page), "CNY") }
+    }
+
+    @Test fun conflictingCommencingDatesAreRejected() {
+        val first = anzHeading() + listOf(anzHeader(), row(80f, date = "23 Dec"))
+        val second = anzHeading("5 December 2025") + listOf(anzHeader())
+        assertThrows(IllegalArgumentException::class.java) { BillPdfTableParser.parse(listOf(first, second), "AUD") }
+    }
+
+    @Test fun genericCommencingTextDoesNotCauseUnrelatedBankYearOrCurrencyGuessing() {
+        val page = listOf(line(10f, 30f to "Commencing 5 December 2026"), header(), row(date = "23 Dec"))
+        val result = BillPdfTableParser.parse(listOf(page), "USD")
+        assertTrue(result.entries.isEmpty())
+        assertEquals(1, result.invalid)
+    }
+
+    @Test fun anzCompleteDatesKeepTheirExplicitYearEvenAcrossYears() {
+        val page = anzHeading() + listOf(anzHeader(), row(80f, date = "02/01/2027"))
+        val result = BillPdfTableParser.parse(listOf(page), "CNY")
+        assertEquals(1, result.entries.size)
+        assertFalse(result.warnings.any { it.contains("补全") })
+    }
+
+    @Test fun noValidRowsWithErrorsIsAnImportFailure() {
+        val preview = parse(header(), row(date = "bad date"))
+        val report = CsvImporter.emptyPreviewReport(preview)
+        assertNotNull(report.error)
+        assertEquals(1, report.invalid)
+        assertFalse(report.issues.isEmpty())
+    }
+
+    @Test fun onlySkippedRecordsAreNotReportedAsAnError() {
+        val preview = BillCsvPreview("TEST", emptyList(), 2, 0, emptyList())
+        assertNull(CsvImporter.emptyPreviewReport(preview).error)
+    }
+
+    @Test fun compactExtractedCommencingTextAndUppercaseMonthAreRecognized() {
+        val page = listOf(line(10f, 30f to "ANZ Plus Everyday"), line(25f, 30f to "Transaction List"),
+            line(40f, 30f to "Commencing5DECEMBER2026"), anzHeader(), row(80f, date = "23Dec"))
+        val result = BillPdfTableParser.parse(listOf(page), "CNY")
+        assertEquals(1, result.entries.size)
+        assertEquals(0, result.invalid)
+        assertEquals("AUD", result.entries.single().currency)
+    }
 }

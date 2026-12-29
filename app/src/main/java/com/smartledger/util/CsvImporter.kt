@@ -16,7 +16,13 @@ object CsvImporter {
     data class ImportReport(
         val format: String = "", val added: Int = 0, val duplicates: Int = 0,
         val skipped: Int = 0, val invalid: Int = 0, val issues: List<String> = emptyList(),
-        val error: String? = null
+        val error: String? = null, val currencies: Set<String> = emptySet()
+    )
+
+    fun emptyPreviewReport(data: BillCsvPreview): ImportReport = ImportReport(
+        format = data.format, skipped = data.skipped, invalid = data.invalid,
+        issues = (data.issues + data.warnings).take(5),
+        error = if (data.invalid > 0) "未导入任何账单，请检查下方异常原因，修改选项后重新识别。" else null
     )
 
     private fun readText(input: InputStream): String {
@@ -85,7 +91,9 @@ object CsvImporter {
                     ))
                     added++
                 }
-                ImportReport(preview.format, added, duplicates, preview.skipped, invalid, issues)
+                ImportReport(preview.format, added, duplicates, preview.skipped, invalid, issues,
+                    error = if (added == 0 && duplicates == 0 && invalid > 0) "未导入任何账单，请核对异常原因。" else null,
+                    currencies = preview.entries.map { it.currency }.toSet())
             }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { ImportReport(error = e.message ?: "导入失败，本批次未保存") }

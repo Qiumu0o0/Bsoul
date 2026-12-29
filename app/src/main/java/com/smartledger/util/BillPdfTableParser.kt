@@ -1,7 +1,7 @@
 package com.smartledger.util
 
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeFormatterBuilder
 import java.time.format.ResolverStyle
 import java.util.Locale
 import kotlin.math.abs
@@ -115,7 +115,7 @@ object BillPdfTableParser {
         val formats = listOf("uuuu-M-d", "uuuu/M/d", "d/M/uuuu", "d-M-uuuu", "d MMM uuuu", "d MMMM uuuu", "uuuu年M月d日", "uuuuMMdd")
         for (pattern in formats) {
             try {
-                return LocalDate.parse(clean, DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH)
+                return LocalDate.parse(clean, DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern(pattern).toFormatter(Locale.ENGLISH)
                     .withResolverStyle(ResolverStyle.STRICT)).toString()
             } catch (_: java.time.DateTimeException) { }
         }
@@ -123,7 +123,7 @@ object BillPdfTableParser {
         if (year != null) {
             for (pattern in listOf("d MMM uuuu", "dMMM uuuu", "d/M uuuu", "d-M uuuu")) {
                 try {
-                    return LocalDate.parse("$clean $year", DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH)
+                    return LocalDate.parse("$clean $year", DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern(pattern).toFormatter(Locale.ENGLISH)
                         .withResolverStyle(ResolverStyle.STRICT)).toString()
                 } catch (_: java.time.DateTimeException) { }
             }
@@ -134,11 +134,25 @@ object BillPdfTableParser {
     fun parse(pages: List<List<PdfBillLine>>, currency: String, missingYear: Int? = null): BillCsvPreview {
         require(missingYear == null || missingYear in 1900..2200) { "年份应为 1900 至 2200 的四位数字" }
         require(pages.isNotEmpty()) { "PDF 没有页面" }
+        val documentHeadings = pages.flatMap { page -> page.takeWhile { columns(it) == null } }
+            .joinToString("\n") { line -> words(line).joinToString(" ") { it.text } }
+        val headingKey = normalize(documentHeadings)
+        val anzEveryday = headingKey.contains("anzpluseveryday") && headingKey.contains("transactionlist")
+        val commencingDates = if (anzEveryday) Regex("\\bCommencing\\s*(\\d{1,2})\\s*([A-Za-z]+)\\s*(\\d{4})(?!\\d)", RegexOption.IGNORE_CASE)
+            .findAll(documentHeadings).map { match ->
+                LocalDate.parse(date("${match.groupValues[1]} ${match.groupValues[2]} ${match.groupValues[3]}", null))
+            }.toSet() else emptySet()
+        require(commencingDates.size <= 1) { "ANZ Plus 页眉存在不同起始日期，请分开导入账单" }
+        val commencing = commencingDates.singleOrNull()
+        val automaticYear = commencing?.takeIf { missingYear == null }?.year
+        val resolvedYear = missingYear ?: automaticYear
+        val resolvedCurrency = if (anzEveryday) "AUD" else currency
         val rows = mutableListOf<Pending>()
         var skipped = 0
         var invalid = 0
         val issues = mutableListOf<String>()
         var headerPages = 0
+        var usedAutomaticYear = false
         var numericLayout: Set<String>? = null
         val ignoredPages = mutableListOf<Int>()
         fun issue(page: Int, line: Int, reason: String) {
@@ -174,7 +188,16 @@ object BillPdfTableParser {
                 if (dateText.isNotBlank() && dateText.first().isDigit()) {
                     flush()
                     try {
-                        cells["date"] = date(dateText, missingYear)
+                        val completeDate = try { date(dateText, null) } catch (_: IllegalArgumentException) { null }
+                        val resolvedDate = completeDate ?: date(dateText, resolvedYear)
+                        if (completeDate == null && automaticYear != null) {
+                            val actual = LocalDate.parse(resolvedDate)
+                            check(actual.year == automaticYear && !actual.isBefore(commencing)) {
+                                "ANZ Plus 日期可能跨年或早于页眉起始日，无法仅凭 Commencing 唯一确定年份；请使用含完整日期的 CSV/PDF"
+                            }
+                            usedAutomaticYear = true
+                        }
+                        cells["date"] = resolvedDate
                         require(description.isNotBlank()) { "缺少交易摘要" }
                         require(hasAmount) { "缺少交易金额" }
                         pending = Pending(cells, pageIndex + 1, lineIndex + 1)
@@ -200,19 +223,21 @@ object BillPdfTableParser {
         val stableHeaders = if (selected.isEmpty()) listOf("date", "description", "amount") else selected
         fun csv(values: List<String>) = values.joinToString(",") { "\"${it.replace("\"", "\"\"")}\"" }
         val warnings = mutableListOf("请核对币种和收支方向；PDF 与 CSV 或支付平台账单重叠时可能重复入账。")
+        if (anzEveryday) warnings += "已识别 ANZ Plus Everyday；未注明币种的记录按 AUD 澳元入账，可在顶部切换 AUD 查看统计。"
+        if (usedAutomaticYear) warnings += "依据页眉 Commencing $commencing 补全为 $automaticYear 年；请核对，可能跨年的日期不会自动顺延。"
         if (missingYear != null) warnings += "省略年份的日期统一使用 $missingYear 年；此设置不适用于跨年账单。"
         if (ignoredPages.isNotEmpty()) warnings += "第 ${ignoredPages.joinToString("、")} 页未找到交易表头，未导入这些页面。"
         val combined = buildString {
             appendLine(csv(stableHeaders))
             rows.forEach { row -> appendLine(csv(stableHeaders.map { row.cells[it].orEmpty() })) }
         }
-        val preview = BillCsvParser.parse(combined, BillCsvFormat.BANK, currency)
+        val preview = BillCsvParser.parse(combined, BillCsvFormat.BANK, resolvedCurrency)
         val pdfIssues = preview.issues.map { message ->
             val prefix = Regex("^第 (\\d+) 条记录：").find(message)
             val original = prefix?.groupValues?.get(1)?.toIntOrNull()?.let { rows.getOrNull(it - 2) }
             if (original == null) message else "第 ${original.page} 页，第 ${original.line} 行：" + message.removePrefix(prefix?.value.orEmpty())
         }
-        return preview.copy(format = "PDF 银行账单", skipped = skipped + preview.skipped,
+        return preview.copy(format = if (anzEveryday) "ANZ Plus Everyday PDF" else "PDF 银行账单", skipped = skipped + preview.skipped,
             invalid = invalid + preview.invalid, issues = (issues + pdfIssues).take(5), warnings = warnings)
     }
 }

@@ -120,10 +120,8 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
             try {
                 BillFileImporter.previewFromUri(context, uri, currency, year, password)
                     .onSuccess { data ->
-                        if (data.entries.isEmpty()) _restoreResult.value = CsvImporter.ImportReport(
-                            format = data.format, skipped = data.skipped, invalid = data.invalid,
-                            issues = (data.issues + data.warnings).take(5)
-                        ) else _preview.value = data
+                        if (data.entries.isEmpty()) _restoreResult.value = CsvImporter.emptyPreviewReport(data)
+                        else _preview.value = data
                     }
                     .onFailure { _restoreResult.value = CsvImporter.ImportReport(error = it.message ?: "无法读取账单文件") }
             } finally { _isRestoring.value = false }
@@ -405,13 +403,23 @@ fun BackupScreen(
 
     restoreResult?.let { report ->
         val success = report.error == null
+        val resultText = listOfNotNull(
+            report.error,
+            report.format.takeIf { it.isNotBlank() },
+            "新增 ${report.added} 条，重复 ${report.duplicates} 条，跳过 ${report.skipped} 条，异常 ${report.invalid} 条",
+            report.currencies.takeIf { it.isNotEmpty() }?.let { "对应账本：${it.sorted().joinToString("、")}（可在顶部切换查看统计）" },
+            report.issues.takeIf { it.isNotEmpty() }?.joinToString("\n")
+        ).joinToString("\n")
         SmartLedgerDialog(
             onDismissRequest = { viewModel.clearRestoreResult() },
+            icon = if (success) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
             iconTint = if (success) SmartLedgerColors.income else SmartLedgerColors.expense,
             title = if (success) "\u5904\u7406\u5b8c\u6210" else "\u5bfc\u5165\u5931\u8d25",
-            text = report.error ?: "${report.format}\n\u65b0\u589e ${report.added} \u6761\uff0c\u91cd\u590d ${report.duplicates} \u6761\uff0c\u8df3\u8fc7 ${report.skipped} \u6761\uff0c\u5f02\u5e38 ${report.invalid} \u6761" +
-                if (report.issues.isEmpty()) "" else "\n" + report.issues.joinToString("\n"),
+            content = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) { Text(resultText) }
+            },
             confirmText = "\u786e\u5b9a",
+            dismissText = "",
             onConfirm = { viewModel.clearRestoreResult() }
         )
     }
